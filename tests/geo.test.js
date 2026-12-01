@@ -46,12 +46,14 @@ test('minDistToPolygon: far polygon stays far; empty → 99999', () => {
 test('AIRPORTS: unique ICAOs, plausible coordinates, valid groups, within 150 nm', () => {
   const seen = new Set();
   for (const a of AIRPORTS) {
-    assert.match(a.icao, /^K[A-Z0-9]{3}$/, a.icao);
+    assert.match(a.icao, a.awos ? /^[0-9A-Z]{3}$/ : /^K[A-Z0-9]{3}$/, a.icao);   // 1G0 (AWOS card) has an FAA ID, no ICAO
     assert.ok(!seen.has(a.icao), `duplicate ${a.icao}`); seen.add(a.icao);
     assert.ok(a.lat > 38 && a.lat < 44 && a.lon > -88 && a.lon < -80, `${a.icao} coords`);
     assert.ok(['local', 'area', 'region'].includes(a.group), `${a.icao} group ${a.group}`);
     // KIND (158 nm) sits outside the 150 nm hazard radius by the owner's choice; nothing should be further
     assert.ok(haversineNm(BG_LAT, BG_LON, a.lat, a.lon) < 160, `${a.icao} too far`);
   }
-  assert.equal(AIRPORTS.length, 16);
+  assert.equal(AIRPORTS.length, 17);
+  assert.equal(AIRPORTS[0].icao, '1G0', '1G0 is first in the ≤ 35 mi tab');
+  assert.equal(AIRPORTS[0].group, 'local');
 });

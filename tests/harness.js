@@ -80,6 +80,12 @@ const exportLine = `
   getWeatherData: () => weatherData,
   setWeatherData: d => { weatherData = d; },
   setAtisTried: (icao, t) => { if (t) _atisTried[icao] = t; else delete _atisTried[icao]; },
+  setAwosState: ({ latest, good, err } = {}) => {
+    awosLatest = latest ? { data: latest, t: Date.now() } : null;
+    awosGood = good ? { data: good, t: Date.now(), m: parseAwos(good.transcript, awosReportMs(good)) } : null;
+    awosErr = err || null;
+  },
+  getAwosPlay: () => _awosPlay,
   setAtis: (icao, data, err) => { if (data) atisData[icao] = { data, t: Date.now() }; else delete atisData[icao]; if (err) atisErr[icao] = err; else delete atisErr[icao]; },
 };`;
 

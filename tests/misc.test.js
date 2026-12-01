@@ -102,11 +102,12 @@ test('every AWC proxy path used in JS has a _redirects rule', () => {
   assert.ok(redirects.includes('/nws/alerts/*'), 'nws alerts rule');
   assert.ok(redirects.includes('/tfr/*'), 'tfr rule');
 });
-test('IDS lists all 16 airports once', () => {
+test('IDS lists the 16 METAR airports once (not 1G0, which has no METAR/TAF)', () => {
   const ids = x.IDS.split(',');
   assert.equal(ids.length, 16);
   assert.equal(new Set(ids).size, 16);
   assert.ok(ids.includes('KTOL'));
+  assert.ok(!ids.includes('1G0'));
 });
 
 // ---- top-level entry points stay global (AGENTS.md rule 10) ----------------------------

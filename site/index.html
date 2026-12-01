@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.51</title>
+  <title>Aviation Situation Dashboard v1.52</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -289,6 +289,9 @@
     .atis-refresh { font:inherit; font-size:12px; font-weight:600; color:var(--text); background:transparent; border:1px solid var(--border); border-radius:6px; padding:4px 10px; cursor:pointer; min-height:28px; }
     .atis-refresh:disabled { opacity:0.6; cursor:default; font-weight:400; }
     .atis-foot a { color:inherit; }
+    /* 1G0 AWOS card (v1.52) */
+    .awos-text { white-space:pre-wrap; }
+    .awos-label { font-size:11px; color:var(--text-muted); margin:-4px 0 4px; }
 
 
     /* Chart images */
@@ -474,7 +477,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.51&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.52&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -562,12 +565,15 @@
     <p>Data sourced from <a href="https://aviationweather.gov" target="_blank" rel="noopener noreferrer">aviationweather.gov</a> · For training use only — always use official sources for flight planning</p>
     <p style="margin-top:4px"><a href="https://www.perplexity.ai/computer" target="_blank" rel="noopener noreferrer">Created with Perplexity Computer</a></p>
   </footer>
+  <!-- 1G0 AWOS recording player: outside the cards (they are rebuilt every refresh); plays only on click -->
+  <audio id="awosAudio" preload="none" hidden></audio>
 
   <script>
     // ========== CONFIG ==========
     // Distance groups from Bowling Green, OH (1G0)
     const AIRPORTS = [
-      // ≤35 mi (custom order)
+      // ≤35 mi (custom order; 1G0 first — the field the class flies from, via the owner's AWOS station)
+      { icao: "1G0", name: "Wood County Regional", city: "Bowling Green, OH", dist: 0, group: "local", lat: 41.391, lon: -83.63014, awos: true },
       { icao: "KTOL", name: "Toledo Express", city: "Toledo, OH", dist: 16, group: "local", lat: 41.5868, lon: -83.8078 },
       { icao: "KTDZ", name: "Toledo Executive", city: "Toledo, OH", dist: 14, group: "local", lat: 41.5647, lon: -83.4823 },
       { icao: "KFDY", name: "Findlay", city: "Findlay, OH", dist: 26, group: "local", lat: 41.0141, lon: -83.6693 },
@@ -620,6 +626,7 @@
 
     // Runway data (source: ourairports.com) — unique headings per airport
     const RUNWAYS = {
+      "1G0": [{le:"10",he:"28",le_hdg:91,he_hdg:271,len:4199},{le:"18",he:"36",le_hdg:179,he_hdg:359,len:2628}],   // true headings from FAA footprints
       KTOL: [{le:"07",he:"25",le_hdg:67,he_hdg:247,len:10600},{le:"16",he:"34",le_hdg:157,he_hdg:337,len:5599}],
       KTDZ: [{le:"04",he:"22",le_hdg:39,he_hdg:219,len:3799},{le:"14",he:"32",le_hdg:134,he_hdg:314,len:5829}],
       KFDY: [{le:"07",he:"25",le_hdg:69,he_hdg:249,len:5883},{le:"18",he:"36",le_hdg:180,he_hdg:0,len:6499}],
@@ -666,7 +673,7 @@
     // otherwise from the RUNWAYS heading table. Both paths feed runwaySketchSvg.
     const SK = { w: 440, h: 360, cx: 220, cy: 186, r: 108 };
     const FAA_RWY_URL = "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Runways/FeatureServer/0/query";
-    const RWY_GEO_KEY = "asd.rwygeo.v2";   // v2 (v1.39): KIND added, so older caches are refetched
+    const RWY_GEO_KEY = "asd.rwygeo.v3";   // v3 (v1.52): 1G0 added, so older caches are refetched
     const RWY_GEO_TTL = 56 * 86400000; // FAA republishes the layer every 56 days
     let runwayGeo = {};                // icao -> [{le, he, a:{x,y}, b:{x,y}, hdg, len, width}] in metres E/N of the airport point
 
@@ -874,7 +881,7 @@
       const bestSeg = best != null ? model.segs.find(sg => sg.names.includes(best)) : null;
       const f2 = n => Math.round(n * 10) / 10;
       let svg = `<svg class="rwy-sketch" viewBox="0 0 ${SK.w} ${SK.h}" role="img" aria-label="Runway wind sketch">`;
-      const windTxt = calm ? "Wind calm" : vrb ? `Wind variable at ${m.wspd} kt${m.wgst ? ", gusting " + m.wgst + " kt" : ""}`
+      const windTxt = m && m.windLabel ? m.windLabel : calm ? "Wind calm" : vrb ? `Wind variable at ${m.wspd} kt${m.wgst ? ", gusting " + m.wgst + " kt" : ""}`
         : `Wind ${String(wdir).padStart(3, "0")}° at ${m.wspd} kt${m.wgst ? ", gusting " + m.wgst + " kt" : ""}`;
       svg += `<text x="8" y="17" font-size="13" class="sk-muted">${esc(windTxt)}</text>`;
       svg += `<text x="${SK.w - 8}" y="17" font-size="13" text-anchor="end" class="sk-muted">N ↑</text>`;
@@ -916,7 +923,7 @@
     }
 
     const AWC = "https://aviationweather.gov/api/data";
-    const IDS = AIRPORTS.map(a => a.icao).join(",");
+    const IDS = AIRPORTS.filter(a => !a.awos).map(a => a.icao).join(",");   // 1G0 has no METAR/TAF (AWOS card)
 
     // Netlify reverse proxy paths (same-origin, no CORS issues)
     // Falls back to third-party proxies when running locally
@@ -1205,7 +1212,7 @@
     function atisErrText(code, status) {
       const m = { rate_limited: "ATIS Relay rate limit reached", upstream_unreachable: "ATIS Relay not responding",
         upstream_auth: "ATIS Relay key rejected", not_configured: "D-ATIS relay not configured",
-        airport_not_supported: "airport not supported", upstream_error: "ATIS Relay error", upstream_bad_json: "ATIS Relay sent an unreadable reply" };
+        airport_not_supported: "airport not supported", upstream_error: "ATIS Relay error", upstream_bad_json: "ATIS Relay sent an unreadable reply", bad_bucket: "this device's clock is off" };
       return m[code] || (status ? `error ${status}` : "network error");
     }
     // When the ATIS was issued: DATISTime is DDHHMM (UTC). Falls back to the receipt timestamp.
@@ -1299,6 +1306,360 @@
       for (const icao of ATIS_AIRPORTS) if (document.querySelector(`details[data-key="atis-${icao}"][open]`)) fetchAtis(icao);
     }, 30000);
 
+    // ========== 1G0 AWOS (owner's receive-only station → ATIS Relay transcript, v1.52) ==========
+    // Wood County's AWOS-3PT isn't on the FAA network, so there is no METAR. The owner's station
+    // records the broadcast and ATIS Relay transcribes it; /.netlify/functions/awos relays the latest
+    // transcript (never dials). The transcript is shown as received, and decoded into the same fields
+    // as a METAR card only when every field reads cleanly. AWOS voice winds are magnetic: they are shown
+    // as magnetic and converted to true only for the runway sketch, which is drawn on true north.
+    const AWOS_ICAO = "1G0";
+    const AWOS_ELEV_FT = 673;             // ATIS Relay airport record (FAA)
+    const AWOS_MAG_VAR = -7;              // NOAA WMM-2025 declination at 1G0, Dec 2026: 7.0° W (true = magnetic + var)
+    const AWOS_STALE_MIN = 75;            // same cutoff as METARs
+    const AWOS_BUCKET_MS = 300000;        // must match BUCKET_S in netlify/functions/awos.js
+    const AWOS_LABEL = "Transcribed from AWOS — may contain errors";
+    const AWOS_KNOWN_FIELDS = new Set(["icao", "transcript", "transcript_id", "transcript_letter", "transcript_valid_time", "transcript_valid_at",
+      "call_status", "source", "metar", "taf", "datis", "airport", "has_audio", "notice", "official", "fetched_at", "data_source"]);
+    let awosLatest = null;   // { data, t } newest reply from the function
+    let awosGood = null;     // { data, t, m } newest reply that had a transcript (kept when later replies have none)
+    let awosErr = null;
+    let _awosInflight = false, _awosTried = 0;
+    let _awosPlay = { id: null, state: "idle" };   // recording: idle | loading | playing | paused | error
+
+    const AWOS_NUM = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, niner: 9,
+      ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+      twenty: 20, thirty: 30, forty: 40, fifty: 50 };
+    // Lower-case words and digits, one space apart: spoken numbers become digits ("one five zero" -> 150,
+    // "four thousand one hundred" -> 4100, "one half" -> 1/2), "-5" -> "minus 5", punctuation dropped.
+    function awosNormalize(text) {
+      let s = String(text || "").toLowerCase()
+        .replace(/(\d),(\d{3})(?!\d)/g, "$1$2")
+        .replace(/(^|[\s(])-(\d)/g, "$1minus $2")
+        .replace(/(\d)\.(\d)/g, "$1\u0001$2")
+        .replace(/[^a-z0-9\/\u0001]+/g, " ")
+        .replace(/\u0001/g, ".");
+      s = " " + s + " ";
+      s = s.replace(/ (?:one|a) half /g, " 1/2 ").replace(/ (?:one|a) (?:quarter|fourth) /g, " 1/4 ").replace(/ three (?:quarters|fourths) /g, " 3/4 ")
+           .replace(/ (one|three|five|seven) eighths? /g, (_, n) => ` ${AWOS_NUM[n]}/8 `).replace(/ one sixteenth /g, " 1/16 ");
+      // Spoken numbers: single digits run together ("one five zero" -> 150); "thousand"/"hundred" scale
+      // ("one two thousand" -> 12000, "four thousand one hundred" -> 4100, "2 thousand 500" -> 2500).
+      // Written numbers next to each other stay separate ("few 2500 4100 broken").
+      const toks = s.trim().split(" "), out = [];
+      const isWord = t => t in AWOS_NUM, isDig = t => /^\d+$/.test(t), isMul = t => t === "thousand" || t === "hundred";
+      for (let i = 0; i < toks.length;) {
+        const t0 = toks[i];
+        if (!(isWord(t0) || (isDig(t0) && isMul(toks[i + 1] || "")))) { out.push(t0); i++; continue; }
+        let total = 0, acc = "", mult = false, last = Infinity;
+        while (i < toks.length) {
+          // one digit group: a written number, or spoken digits run together
+          let g = "", j = i;
+          if (isDig(toks[j])) g = toks[j++];
+          else while (j < toks.length && isWord(toks[j])) {
+            const v = AWOS_NUM[toks[j]], u = AWOS_NUM[toks[j + 1]];
+            if (v >= 20 && u >= 1 && u <= 9) { g += String(v + u); j += 2; } else { g += String(v); j++; }
+          }
+          if (!g) break;
+          if (isMul(toks[j] || "")) {
+            const k = toks[j] === "thousand" ? 1000 : 100;
+            if (k >= last) break;                    // "…thousand, four thousand…": the next number starts here
+            total += Number(g) * k; mult = true; last = k; i = j + 1; continue;
+          }
+          if (mult) total += Number(g); else acc = g;
+          i = j;
+          break;
+        }
+        out.push(mult ? String(total) : acc);
+      }
+      return (" " + out.join(" ") + " ").replace(/ (\d+) and (\d+\/\d+) /g, " $1 $2 ");
+    }
+    // All matches of re in s, parsed by fn; the field reads cleanly only if every match gives the same
+    // valid value (a repeated loop with a different number means the transcript can't be trusted).
+    function awosField(s, re, fn) {
+      const vals = [];
+      for (const mm of s.matchAll(re)) vals.push(fn(mm));
+      if (!vals.length || vals.some(v => v == null)) return null;
+      const keys = new Set(vals.map(v => JSON.stringify(v)));
+      return keys.size === 1 ? vals[0] : null;
+    }
+    function awosFrac(str) {
+      let v = 0;
+      for (const p of str.split(" ")) {
+        if (p.includes("/")) { const [a, b] = p.split("/").map(Number); if (![2, 4, 8, 16].includes(b) || !(a > 0 && a < b)) return null; v += a / b; }
+        else v += Number(p);
+      }
+      return v;
+    }
+    const AWOS_COVER = { few: "FEW", scattered: "SCT", broken: "BKN", overcast: "OVC" };
+    // Transcript -> METAR-like object for the card, or null unless wind, visibility, sky, temperature,
+    // dew point and altimeter all read cleanly ("missing" counts as a clean read of a missing sensor).
+    function parseAwos(text, validAtMs) {
+      const s = awosNormalize(text);
+      const wind = awosField(s, /\bwinds? (?:(calm)|(missing)|(variable) (?:at )?(\d{1,2})|(\d{1,3}) (?:degrees )?at (\d{1,2}))(?: knots?)?(?: (?:peak )?gusts? (?:to |at )?(\d{1,2})(?: knots?)?)?(?: (?:wind )?(?:direction )?variable between (\d{2,3}) (?:and|to) (\d{2,3}))?(?= )/g, mm => {
+        if (mm[1]) return { calm: true };
+        if (mm[2]) return { missing: true };
+        const spd = Number(mm[4] ?? mm[6]), gst = mm[7] != null ? Number(mm[7]) : null;
+        if (gst != null && !(gst > spd)) return null;
+        let v = null;
+        if (mm[8] != null) { v = [Number(mm[8]), Number(mm[9])]; if (v.some(d => d < 10 || d > 360 || d % 10)) return null; }
+        if (mm[3]) return spd ? { dir: "VRB", spd, gst } : { calm: true };
+        const dir = Number(mm[5]);
+        if (dir === 0 && spd === 0) return { calm: true };
+        if (dir < 10 || dir > 360 || dir % 10 || spd === 0) return null;
+        return { dir, spd, gst, v };
+      });
+      const visRe = /(?<!vertical )\bvisibility (?:(missing)|(less than) (\d{1,2}\/\d{1,2})|(?:(more than|greater than) )?(\d{1,2} \d{1,2}\/\d{1,2}|\d{1,2}\/\d{1,2}|\d{1,2}\.\d{1,2}|\d{1,2}))(?= )(?! \d)/g;
+      const vis = awosField(s, visRe, mm => {
+        if (mm[1]) return { missing: true };
+        if (mm[2]) { const v = awosFrac(mm[3]); return v && v <= 0.5 ? { v, less: true, txt: mm[3] } : null; }
+        const v = awosFrac(mm[5]);
+        if (v == null || !(v > 0) || v > 10) return null;
+        if (mm[4] && v !== 10) return null;
+        return { v, txt: mm[5] };
+      });
+      // Present weather and lightning (anywhere in the report)
+      let rest = s, wx = [], rmk = [];
+      const take = re => { const mm = re.exec(rest); if (mm) rest = rest.replace(mm[0], " "); return mm; };
+      const ts = take(/ thunderstorms?( in the vicinity)? /);
+      const int = t => t === "light" ? "-" : t === "heavy" ? "+" : "";
+      const precip = [];
+      for (const [re, code] of [[/ (light |heavy )?freezing rain /, "FZRA"], [/ (light |heavy )?freezing drizzle /, "FZDZ"], [/ (light |heavy )?(?:unknown precipitation|precipitation unknown) /, "UP"],
+        [/ (light |heavy )?rain /, "RA"], [/ (light |heavy )?snow /, "SN"], [/ (light |heavy )?drizzle /, "DZ"]]) {
+        const mm = take(re); if (mm) precip.push(int((mm[1] || "").trim()) + code);
+      }
+      if (ts && ts[1]) wx.push("VCTS");
+      if (ts && !ts[1]) {
+        if (precip.length) { const p = precip.shift(); wx.push(p.replace(/^([-+]?)/, "$1TS")); } else wx.push("TS");
+      }
+      wx.push(...precip);
+      for (const [re, code] of [[/ freezing fog /, "FZFG"], [/ fog /, "FG"], [/ mist /, "BR"], [/ haze /, "HZ"], [/ smoke /, "FU"]]) if (take(re)) wx.push(code);
+      const ltg = take(/ lightning( distant)?((?: (?:north|south|east|west|northeast|northwest|southeast|southwest|all quadrants))*) /);
+      if (ltg) {
+        const D = { north: "N", south: "S", east: "E", west: "W", northeast: "NE", northwest: "NW", southeast: "SE", southwest: "SW" };
+        const dirs = ltg[2].trim() ? (ltg[2].includes("all quadrants") ? ["ALQDS"] : ltg[2].trim().split(" ").map(w => D[w]).filter(Boolean)) : [];
+        rmk.push(["LTG", ltg[1] ? "DSNT" : "", ...dirs].filter(Boolean).join(" "));
+      }
+      // Sky: the words between visibility and temperature, read in order
+      const vEnd = (() => { visRe.lastIndex = 0; const mm = visRe.exec(s); return mm ? mm.index + mm[0].length : 0; })();
+      const tIdx = s.search(/ temperature /);
+      let sky = null;
+      {
+        const sec = s.slice(vEnd, tIdx > vEnd ? tIdx : s.length).trim().split(" ").filter(Boolean);
+        const layers = []; let clr = false, missing = false, bad = false, pending = null, vvNext = false, sawSky = false;
+        for (let i = 0; i < sec.length; i++) {
+          const t = sec[i];
+          if (t === "sky" || t === "ceiling") sawSky = true;
+          if (t === "clear" || t === "clr") { clr = true; if (sec[i + 1] === "below" && /^\d+$/.test(sec[i + 2] || "")) { const b = Number(sec[i + 2]); if (b !== 12 && b !== 12000) bad = true; i += 2; } continue; }
+          if (t === "missing" && (sawSky || layers.length === 0)) { missing = true; continue; }
+          if (t === "indefinite" || t === "obscured" || (t === "vertical" && sec[i + 1] === "visibility")) { vvNext = true; continue; }
+          if (t in AWOS_COVER) {
+            let j = i + 1; while (sec[j] === "clouds" || sec[j] === "at") j++;
+            if (/^\d+$/.test(sec[j] || "") && pending == null) { layers.push({ cover: AWOS_COVER[t], base: Number(sec[j]) }); i = j; }
+            else if (pending != null) { layers.push({ cover: AWOS_COVER[t], base: pending }); pending = null; }
+            else bad = true;
+            continue;
+          }
+          if (/^\d+$/.test(t)) {
+            if (vvNext) { layers.push({ cover: "VV", base: Number(t) }); vvNext = false; continue; }
+            if (pending != null) bad = true;
+            pending = Number(t);
+          }
+        }
+        if (pending != null) bad = true;
+        if (layers.some((l, k) => l.base % 100 || l.base > 12000 || (l.cover !== "VV" && l.base < 100) || (k && l.base <= layers[k - 1].base))) bad = true;
+        if (clr && layers.length) bad = true;
+        if (!bad && clr) sky = { clouds: [{ cover: "CLR" }] };
+        else if (!bad && layers.length) sky = { clouds: layers };
+        else if (!bad && missing) sky = { missing: true };
+      }
+      const tmp = re => awosField(s, re, mm => mm[1] ? { missing: true } : { v: (mm[2] ? -1 : 1) * Number(mm[3]) });
+      const temp = tmp(/\btemperature (?:(missing)|(minus )?(\d{1,2}))(?= )/g);
+      const dewp = tmp(/\bdew ?point (?:temperature )?(?:(missing)|(minus )?(\d{1,2}))(?= )/g);
+      const alt = awosField(s, /\baltimeter (?:(missing)|(\d{4})|(\d{2}\.\d{2}))(?= )/g, mm => {
+        if (mm[1]) return { missing: true };
+        const v = mm[2] ? Number(mm[2]) / 100 : Number(mm[3]);
+        return v >= 27 && v <= 32 ? { v } : null;
+      });
+      if (!wind || !vis || !sky || !temp || !dewp || !alt) return null;
+      if (temp.v != null && (temp.v < -60 || temp.v > 55)) return null;
+      if (dewp.v != null && (dewp.v < -70 || (temp.v != null && dewp.v > temp.v))) return null;
+
+      // Report time: ATIS Relay's valid time, else the spoken HHMM Z (most recent such time)
+      let obsMs = validAtMs && !isNaN(validAtMs) ? validAtMs : null;
+      const hm = /(?:^| )(\d{4}) (?:z|zulu)(?= )/.exec(s);
+      if (!obsMs && hm && Number(hm[1].slice(0, 2)) < 24 && Number(hm[1].slice(2)) < 60) {
+        const n = new Date(); let d = Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(), Number(hm[1].slice(0, 2)), Number(hm[1].slice(2)));
+        if (d > Date.now() + 300000) d -= 86400000;
+        obsMs = d;
+      }
+      const z2 = n => String(n).padStart(2, "0"), z3 = n => String(n).padStart(3, "0");
+      const tt = v => v == null ? "//" : (v < 0 ? "M" : "") + z2(Math.abs(v));
+      let windGrp;
+      if (wind.missing) windGrp = "/////KT";
+      else if (wind.calm) windGrp = "00000KT";
+      else windGrp = `${wind.dir === "VRB" ? "VRB" : z3(wind.dir)}${z2(wind.spd)}${wind.gst ? "G" + z2(wind.gst) : ""}KT${wind.v ? ` ${z3(wind.v[0])}V${z3(wind.v[1])}` : ""}`;
+      const visGrp = vis.missing ? "////SM" : vis.less ? `M${vis.txt}SM` : `${vis.txt}SM`;
+      const skyGrp = sky.missing ? "///" : sky.clouds.map(c => c.cover === "CLR" ? "CLR" : c.cover + z3(Math.round(c.base / 100))).join(" ");
+      const d = obsMs ? new Date(obsMs) : null;
+      const raw = [AWOS_ICAO, d ? `${z2(d.getUTCDate())}${z2(d.getUTCHours())}${z2(d.getUTCMinutes())}Z` : null, "AUTO", windGrp, visGrp, wx.join(" ") || null, skyGrp,
+        `${tt(temp.v)}/${tt(dewp.v)}`, alt.missing ? "A////" : `A${Math.round(alt.v * 100)}`, rmk.length ? "RMK " + rmk.join(" ") : null].filter(Boolean).join(" ");
+      const visib = vis.missing ? null : vis.less ? vis.v : vis.v >= 10 ? "10+" : vis.v;
+      const clouds = sky.missing ? null : sky.clouds;
+      const ceil = clouds ? getCeil(clouds) : null;
+      const m = {
+        icaoId: AWOS_ICAO, awos: true, rawOb: raw, obsTime: obsMs ? Math.round(obsMs / 1000) : null,
+        wdir: wind.missing ? null : wind.calm ? 0 : wind.dir, wspd: wind.missing ? null : wind.calm ? 0 : wind.spd, wgst: wind.gst || null,
+        windVar: wind.v || null, windMissing: !!wind.missing,
+        wdirTrue: typeof wind.dir === "number" ? ((wind.dir + AWOS_MAG_VAR + 360 - 1) % 360) + 1 : null,
+        visib, visLess: !!vis.less, visText: vis.missing ? "Visibility missing" : vis.less ? `Less than ${vis.txt} SM` : `${visib} SM`,
+        wxString: wx.join(" ") || null, clouds, skyMissing: !!sky.missing,
+        temp: temp.missing ? null : temp.v, dewp: dewp.missing ? null : dewp.v, altim: alt.missing ? null : alt.v,
+        elev: AWOS_ELEV_FT / 3.28084,
+        fltCat: vis.missing || sky.missing ? null : getCat(visib === "10+" ? 10 : visib, ceil),
+      };
+      return m;
+    }
+    // Wind as broadcast (magnetic) for the card, e.g. "150° magnetic at 5 kt"
+    function awosWindText(m) {
+      if (!m || m.windMissing) return "Wind missing";
+      if (!m.wspd) return "Calm";
+      const g = m.wgst ? `, gusting ${m.wgst} kt` : "";
+      if (m.wdir === "VRB") return `Variable at ${m.wspd} kt${g}`;
+      const v = m.windVar ? `, varying ${String(m.windVar[0]).padStart(3, "0")}°–${String(m.windVar[1]).padStart(3, "0")}°` : "";
+      return `${String(m.wdir).padStart(3, "0")}° magnetic at ${m.wspd} kt${g}${v}`;
+    }
+    // When the report was made: ATIS Relay's valid time (ms), or null
+    function awosReportMs(d) {
+      if (!d) return null;
+      if (d.transcript_valid_at) { const t = Date.parse(d.transcript_valid_at); if (!isNaN(t)) return t; }
+      if (typeof d.transcript_valid_time === "number") return d.transcript_valid_time * 1000;
+      return null;
+    }
+    function awosBucket(now = Date.now()) { return Math.floor(now / AWOS_BUCKET_MS); }
+    // The report on the card: the newest one that had a transcript, unless it is over a day old
+    function awosShown() {
+      if (!awosGood) return null;
+      const t = awosGood.m && awosGood.m.obsTime ? awosGood.m.obsTime * 1000 : awosReportMs(awosGood.data) || awosGood.t;
+      return Date.now() - t > 86400000 ? null : { ...awosGood, ms: t };
+    }
+    function awosIsStale(now = Date.now()) {
+      const g = awosShown();
+      return !!(g && g.ms && (now - g.ms) / 60000 >= AWOS_STALE_MIN);
+    }
+    async function fetchAwos() {
+      if (_awosInflight || (_awosTried && Date.now() - _awosTried < 60000)) return;
+      _awosTried = Date.now();
+      _awosInflight = true;
+      try {
+        const r = await fetchT(`/.netlify/functions/awos?b=${awosBucket()}`, 12000);
+        let j = null; try { j = await r.json(); } catch {}
+        if (r.ok && j && !j.error) {
+          awosLatest = { data: j, t: Date.now() }; awosErr = null;
+          if (typeof j.transcript === "string" && j.transcript.trim()) awosGood = { data: j, t: Date.now(), m: parseAwos(j.transcript, awosReportMs(j)) };
+        } else awosErr = atisErrText(j && j.error, r.status);
+      } catch { awosErr = "network error"; }
+      finally { _awosInflight = false; renderAirportsOnly(); }
+    }
+    // Recording: one <audio> element outside the cards (cards are rebuilt every refresh); plays only on click
+    function awosAudioEl() {
+      let a = document.getElementById("awosAudio");
+      if (!a) { a = document.createElement("audio"); a.id = "awosAudio"; a.preload = "none"; document.body.appendChild(a); }
+      if (!a._awosWired) {
+        a._awosWired = true;
+        const set = st => () => { _awosPlay.state = st; renderAirportsOnly(); };
+        a.addEventListener("playing", set("playing"));
+        a.addEventListener("waiting", set("loading"));
+        a.addEventListener("pause", () => { if (_awosPlay.state !== "error") { _awosPlay.state = a.ended ? "idle" : "paused"; renderAirportsOnly(); } });
+        a.addEventListener("ended", set("idle"));
+        a.addEventListener("error", set("error"));
+      }
+      return a;
+    }
+    function toggleAwosAudio(id) {
+      id = String(id);
+      if (!/^\d+$/.test(id)) return;
+      const a = awosAudioEl();
+      if (_awosPlay.id === id && !a.paused && _awosPlay.state !== "error") { a.pause(); return; }
+      if (_awosPlay.id !== id || _awosPlay.state === "error") { a.src = `/.netlify/functions/awos?audio=${encodeURIComponent(id)}`; _awosPlay = { id, state: "loading" }; }
+      else _awosPlay.state = "loading";
+      renderAirportsOnly();
+      const p = a.play();
+      if (p && p.catch) p.catch(() => { _awosPlay.state = "error"; renderAirportsOnly(); });
+    }
+    function awosPlayHtml(id) {
+      const st = _awosPlay.id === String(id) ? _awosPlay.state : "idle";
+      const label = st === "playing" ? "Pause recording" : st === "loading" ? "Loading recording…" : st === "error" ? "Recording unavailable — try again" : "Play recording";
+      return `<button type="button" class="atis-refresh" data-awos-play="${esc(id)}" aria-pressed="${st === "playing"}">${label}</button>`;
+    }
+    document.addEventListener("click", e => {
+      const b = e.target && e.target.closest && e.target.closest("[data-awos-play]");
+      if (b) { e.preventDefault(); toggleAwosAudio(b.dataset.awosPlay); }
+    });
+    function renderAwosCard(apt) {
+      const g = awosShown();
+      const d = g ? g.data : null, m = g ? g.m : null;
+      const latest = awosLatest ? awosLatest.data : null;
+      const stale = awosIsStale();
+      const cat = m ? m.fltCat : null;
+      const alerts = weatherData.alerts[apt.icao] || [];
+      let html = `<div class="card">
+        <div class="card-header">
+          <div style="display:flex;align-items:center;gap:10px;min-width:0">
+            ${cat ? `<span class="cat-badge cat-${cat}">${cat}</span>` : ""}
+            <div style="min-width:0">
+              <div class="airport-name">${esc(apt.icao)}</div>
+              <div class="airport-sub">${esc(apt.name)} · ${esc(apt.city)}${apt.dist ? ` · ${apt.dist} mi` : ""}</div>
+            </div>
+          </div>
+          ${g || alerts.length ? `<div style="text-align:right;flex-shrink:0">
+            ${g && g.ms ? `<div class="obs-time">${fmtZulu(g.ms)}</div><div class="obs-ago">${timeAgo(g.ms)}</div>` : ""}
+            ${alerts.length ? `<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:3px;justify-content:flex-end">${alerts.map((a,i)=>`<span class="alrt-badge ${a.cls}" onclick="showAlertModal(weatherData.alerts['${apt.icao}'][${i}])" style="cursor:pointer" title="${esc(a.headline||a.event)}">${esc(a.label)}</span>`).join("")}</div>` : ""}
+          </div>` : ""}
+        </div>
+        <div class="card-body awos-body">`;
+      if (!g) {
+        if (awosErr) html += `<p class="atis-warn">1G0 AWOS unavailable right now (${esc(awosErr)}).</p>`;
+        else if (!awosLatest) html += `<p class="atis-msg">Loading 1G0 AWOS…</p>`;
+        else html += `<p class="atis-msg">No 1G0 AWOS report from the last hour.</p>`;
+      } else {
+        if (awosErr) html += `<p class="atis-warn">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
+        if (stale) html += `<p class="atis-warn">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</p>`;
+        html += `<div class="raw-metar awos-text">${esc(d.transcript.trim())}</div>`;
+        if (m) {
+          const da = fmtDA(m.temp, m.altim, m.elev);
+          html += `<div class="awos-label">${esc(AWOS_LABEL)} · wind direction magnetic</div>
+          <div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
+            wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
+            sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: m.altim != null ? fmtAlt(m.altim) : "Altimeter missing",
+            temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da });
+        } else {
+          html += `<p class="atis-msg" style="margin-bottom:10px">Not every field could be read from this transcript, so it is shown as received only.</p>`;
+        }
+      }
+      html += `<div class="atis-notice" style="margin-bottom:8px">⚠️ ${esc(ATIS_NOTICE)}</div>`;
+      const shownData = d || latest;
+      if (shownData) {
+        if (shownData.notice && shownData.notice !== ATIS_NOTICE) html += `<p class="atis-warn">${esc(shownData.notice)}</p>`;
+        for (const [k, v] of Object.entries(shownData)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) html += `<p class="atis-warn">${esc(v)}</p>`;
+      }
+      const status = latest && latest.call_status ? latest.call_status : d && d.call_status;
+      const official = shownData && shownData.official === true;
+      const canPlay = d && d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
+      html += `<div class="atis-foot" style="margin-bottom:8px"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${status ? ` · Status: ${esc(status)}` : ""}${official ? " · Marked official by ATIS Relay" : ""}</span>${canPlay ? awosPlayHtml(d.transcript_id) : ""}</div>`;
+      // Runway winds: the sketch is drawn on true north, so the magnetic wind is converted for it
+      const rwys = RUNWAYS[apt.icao];
+      if (m && !m.windMissing && (rwys || runwayGeo[apt.icao])) {
+        const sk = { wspd: m.wspd, wgst: m.wgst, wdir: m.wdir === "VRB" ? "VRB" : m.wdirTrue,
+          windLabel: !m.wspd ? "Wind calm" : `Wind ${awosWindText(m).replace(/^Variable/, "variable")}` };
+        html += `<details data-key="rwy-${AWOS_ICAO}" style="margin-bottom:8px"><summary style="font-size:12px;font-weight:500;color:var(--text-muted);cursor:pointer">Runway winds</summary>
+          <div style="margin-top:6px;display:grid;gap:6px;font-size:12px">${runwaySketchSvg(rwys || [], sk, runwayGeo[apt.icao])}`;
+        if (!m.wspd) html += `<div style="background:color-mix(in srgb, var(--border) 30%, transparent);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--text-muted)">Calm — no crosswind component</div>`;
+        else if (m.wdir === "VRB") html += `<div style="background:color-mix(in srgb, var(--border) 30%, transparent);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--text-muted)">Variable at ${m.wspd} kt${m.wgst ? ", gusting " + m.wgst + " kt" : ""} — crosswind component indeterminate</div>`;
+        html += `</div></details>`;
+      }
+      html += `</div></div>`;
+      return html;
+    }
+
     // ========== RENDER ==========
     function renderAirportsOnly() {
       const metars = Array.isArray(weatherData.metars) ? weatherData.metars : [];
@@ -1306,6 +1667,7 @@
       const outage = weatherData.metarOutage || false;
       let cardsHtml = "";
       for (const apt of AIRPORTS.filter(a => a.group === activeAptGroup)) {
+        if (apt.awos) { cardsHtml += renderAwosCard(apt); continue; }
         const m = getMetar(metars, apt.icao);
         if (!m && !outage) continue;
         cardsHtml += renderAirportCard(apt, m, getTaf(tafs, apt.icao));
@@ -1319,6 +1681,18 @@
       container.querySelectorAll('details[data-key]:not([open])').forEach(d => _openKeys.delete(d.dataset.key));
       container.innerHTML = html;
       container.querySelectorAll('details[data-key]').forEach(d => { if (_openKeys.has(d.dataset.key)) d.open = true; });
+    }
+    // The decoded-fields grid shared by METAR cards and the 1G0 AWOS card (d = display strings + da)
+    function decodedGridHtml(d) {
+      return `<div class="decoded">
+          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/></svg>${esc(d.wind)}</div>
+          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>${esc(d.vis)}</div>
+          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>${esc(d.sky)}</div>
+          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>${esc(d.alt)}</div>
+          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>${esc(d.temp)}</div>
+          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>${esc(d.dewp)}</div>
+          ${d.da != null ? `<div class="decoded-item" style="grid-column:1/-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/><line x1="12" y1="9" x2="12" y2="21"/></svg>DA ${d.da.toLocaleString()} ft</div>` : ""}
+        </div>`;
     }
     function renderAirportCard(apt, m, t) {
       const vis = m ? m.visib : null;
@@ -1354,16 +1728,9 @@
         if (ATIS_AIRPORTS.has(apt.icao)) html += atisDetailHtml(apt.icao);
       } else {
         const da = fmtDA(m.temp, m.altim, m.elev);
-        html += `<div class="raw-metar">${esc(m.rawOb || "—")}</div>
-        <div class="decoded">
-          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/></svg>${esc(fmtWind(m))}</div>
-          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>${vis != null ? vis+" SM" : "—"}</div>
-          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/></svg>${skyDesc(m.clouds || [])}</div>
-          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>${fmtAlt(m.altim)}</div>
-          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>T ${fmtTemp(m.temp)}</div>
-          <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 14.76V3.5a2.5 2.5 0 0 0-5 0v11.26a4.5 4.5 0 1 0 5 0z"/></svg>DP ${fmtTemp(m.dewp)}</div>
-          ${da != null ? `<div class="decoded-item" style="grid-column:1/-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/><line x1="12" y1="9" x2="12" y2="21"/></svg>DA ${da.toLocaleString()} ft</div>` : ""}
-        </div>`;
+        html += `<div class="raw-metar">${esc(m.rawOb || "—")}</div>` + decodedGridHtml({
+          wind: fmtWind(m), vis: vis != null ? vis + " SM" : "—", sky: skyDesc(m.clouds || []), alt: fmtAlt(m.altim),
+          temp: `T ${fmtTemp(m.temp)}`, dewp: `DP ${fmtTemp(m.dewp)}`, da });
 
         if (t && t.rawTAF) {
           html += `<details data-key="taf-${apt.icao}"><summary>TAF — tap to expand</summary><div class="raw-metar" style="white-space:pre-wrap">${colorTaf(t.rawTAF)}</div></details>`;
@@ -1716,6 +2083,7 @@
         // Each product is shown as soon as it arrives (v1.45), so a slow PIREP or TAF request no
         // longer holds back the airport cards. Last-known-good data is kept for any product whose
         // fetch fails; the outage/status logic below runs once all five have settled.
+        fetchAwos();   // 1G0 AWOS card (own relay; not part of the AWC outage/status logic)
         const take = (url, apply) => wxFetch(url).then(v => { const l = asList(v); if (l) { apply(l); renderSoon(); } return l; });
         const [metarRes, tafRes] = await Promise.allSettled([
           take(`${AWC}/metar?ids=${IDS}&format=json`, l => {
@@ -1969,6 +2337,7 @@
       const issues = [];
       if (staleMetars.length > 0)
         issues.push(`METAR${staleMetars.length > 1 ? "s" : ""} ≥ 75 min old: ${staleMetars.map(m => m.icaoId).join(", ")}`);
+      if (awosIsStale(now)) issues.push(`1G0 AWOS ≥ ${AWOS_STALE_MIN} min old`);
       if (staleTafs.length > 0)
         issues.push(`TAF${staleTafs.length > 1 ? "s" : ""} stale/expired: ${staleTafs.map(t => t.icaoId).join(", ")}`);
 
@@ -2008,17 +2377,19 @@
     function render() {
       const { metars, tafs } = weatherData;
       const filtered = AIRPORTS.filter(a => a.group === activeAptGroup);
-      let cardsHtml = "";
+      let cardsHtml = "", metarCards = 0;
       const outage = weatherData.metarOutage || false;
       for (const apt of filtered) {
+        if (apt.awos) { cardsHtml += renderAwosCard(apt); continue; }
         const m = getMetar(Array.isArray(metars) ? metars : [], apt.icao);
         // During API outage show all airports; otherwise hide those without a METAR
         if (!m && !outage) continue;
         const t = getTaf(Array.isArray(tafs) ? tafs : [], apt.icao);
         cardsHtml += renderAirportCard(apt, m, t);
+        metarCards++;
       }
       // S3-9: don't wipe the loading skeleton before the first METAR fetch has finished
-      const firstLoadPending = !weatherData.lastFetch && !outage && cardsHtml === "";
+      const firstLoadPending = !weatherData.lastFetch && !outage && metarCards === 0;
       if (!firstLoadPending) {
         setHTMLPreservingDetails(document.getElementById("airportCards"), cardsHtml);
       }
@@ -2291,7 +2662,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.51";
+    const CURRENT_VERSION = "v1.52";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());

@@ -102,7 +102,7 @@ check('function allow-lists airports', /const ALLOWED = new Set\(/.test(fnSrc));
 check('D-ATIS: auto update every 10 min, Refresh at most every 5 min', /const ATIS_REFRESH_MS = 600000;/.test(src) && /const ATIS_MANUAL_MS = 300000;/.test(src));
 check('D-ATIS: client bucket matches the function BUCKET_S', /const ATIS_BUCKET_MS = (\d+)/.exec(src)?.[1] === String(1000 * Number(/const BUCKET_S = (\d+)/.exec(fnSrc)?.[1])));
 check('D-ATIS: requests carry the time bucket', /functions\/atis\?icao=\$\{encodeURIComponent\(icao\)\}&b=\$\{atisBucket\(\)\}/.test(src));
-check('function User-Agent version == version.txt', (/ASD-BGSU\/(\d+\.\d+)/.exec(fnSrc) || [])[1] === versionTxt.slice(1), versionTxt);
+check('atis function User-Agent version == version.txt', (/ASD-BGSU\/(\d+\.\d+)/.exec(fnSrc) || [])[1] === versionTxt.slice(1), versionTxt);
 check('function cache is at most 24 h', Number((/const CACHE_S = (\d+)/.exec(fnSrc) || [0, 1e9])[1]) <= 86400);
 {
   const b = src.slice(src.indexOf('function renderAirportCard'));
@@ -110,6 +110,34 @@ check('function cache is at most 24 h', Number((/const CACHE_S = (\d+)/.exec(fnS
   const atis = b.indexOf('atisDetailHtml(apt.icao)', taf);
   const rwy = b.indexOf('data-key="rwy-${apt.icao}"');
   check('D-ATIS sits between TAF and Runway winds in the card', taf > 0 && atis > taf && rwy > atis);
+}
+
+// ---- 6e. 1G0 AWOS card via ATIS Relay (v1.52) -------------------------------------------------
+const awosFn = fs.readFileSync(path.join(__dirname, '..', 'netlify', 'functions', 'awos.js'), 'utf8');
+check('awos function User-Agent version == version.txt', (/ASD-BGSU\/(\d+\.\d+)/.exec(awosFn) || [])[1] === versionTxt.slice(1), versionTxt);
+check('awos function reads the key from process.env.ATIS_RELAY_KEY', /process\.env\.ATIS_RELAY_KEY/.test(awosFn));
+check('awos function never dials (no atis_relay_dial)', !/atis_relay_dial/.test(awosFn));
+check('awos function reads only the 1G0 airport endpoint', /const UPSTREAM = 'https:\/\/atisrelay\.com\/api\/atis_relay_airport';/.test(awosFn) && /const ICAO = '1G0';/.test(awosFn));
+check('awos function drops the key-protected audio link and the feedback token', /const DROP = new Set\(\['audio', 'feedback_token'\]\)/.test(awosFn));
+check('awos function reads the audio redirect without following it (key stays on atisrelay.com)', /redirect: 'manual'/.test(awosFn));
+check('awos function cache is at most 24 h', [/const CACHE_S = (\d+)/, /const AUDIO_CDN_S = (\d+)/].every(re => Number((re.exec(awosFn) || [0, 1e9])[1]) <= 86400) && /const BUCKET_CACHE_S = 2 \* BUCKET_S/.test(awosFn));
+check('awos: client bucket matches the function BUCKET_S', /const AWOS_BUCKET_MS = (\d+)/.exec(src)?.[1] === String(1000 * Number(/const BUCKET_S = (\d+)/.exec(awosFn)?.[1])));
+check('awos: requests carry the time bucket', /functions\/awos\?b=\$\{awosBucket\(\)\}/.test(src));
+check('awos: browser never calls atisrelay.com/api directly', !/atisrelay\.com\/api/.test(src));
+{
+  const first = /\/\/ ≤35 mi[^\n]*\n\s*\{ icao: "1G0",[^\n]*group: "local"[^\n]*awos: true \}/.test(src);
+  check('1G0 is the first airport in the ≤ 35 mi tab', first);
+  check('1G0 is left out of the AWC METAR/TAF ids', /const IDS = AIRPORTS\.filter\(a => !a\.awos\)/.test(src));
+  const card = src.slice(src.indexOf('function renderAwosCard'), src.indexOf('// ========== RENDER =========='));
+  check('awos card: label "Transcribed from AWOS — may contain errors"', src.includes('const AWOS_LABEL = "Transcribed from AWOS — may contain errors";') && card.includes('esc(AWOS_LABEL)'));
+  check('awos card: ATIS Relay notice shown word for word', card.includes('esc(ATIS_NOTICE)') && src.includes('const ATIS_NOTICE = "Unofficial. Not for operational use. Confirm on frequency.";'));
+  check('awos card: "Data: ATIS Relay" attribution links to atisrelay.com', /Data: <a href="https:\/\/atisrelay\.com"/.test(card));
+  check('awos card: shows call_status and unknown warnings', /Status: \$\{esc\(status\)\}/.test(card) && /AWOS_KNOWN_FIELDS\.has\(k\)/.test(card));
+  check('awos card: no TAF', !/TAF|colorTaf/.test(card));
+  check('awos: stale cutoff 75 min (same as METARs) and in the stale banner', /const AWOS_STALE_MIN = 75;/.test(src) && /if \(awosIsStale\(now\)\) issues\.push/.test(src));
+  check('awos: wind shown magnetic, sketch converted to true with the 1G0 variation (7° W)', /const AWOS_MAG_VAR = -7;/.test(src) && card.includes('m.wdirTrue') && card.includes('wind direction magnetic'));
+  check('awos: recording player outside the cards, no autoplay, preload none', /<audio id="awosAudio" preload="none" hidden><\/audio>/.test(html) && !/<audio[^>]*autoplay/i.test(html));
+  check('awos: recording plays only from the Play button', (src.match(/\.play\(\)/g) || []).length === 1 && /function toggleAwosAudio[\s\S]*?a\.play\(\)/.test(src));
 }
 
 check('desktop (wide + mouse/trackpad): bottom ADS-B panel hidden, desktop-only tiles shown', /@media \(min-width: 1024px\) and \(hover: hover\) and \(pointer: fine\) \{\s*\.bottom-panels \{ display: none !important; \}\s*\.desktop-only \{ display: block; \}/.test(html) && /\.desktop-only \{ display: none; \}/.test(html));
@@ -167,7 +195,7 @@ check('header logo uses the home-screen icon artwork (icon-72/108), not favicon.
 for (const icon of manifest.icons || []) check(`manifest icon exists: ${icon.src}`, fs.existsSync(path.join(ROOT, icon.src)));
 for (const f of ['favicon.svg', 'favicon.ico', 'icon-32.png', 'icon-72.png', 'icon-108.png', 'icon-180.png', 'icon-192.png', 'icon-512.png']) check(`file present: ${f}`, fs.existsSync(path.join(ROOT, f)));
 
-// ---- 12. no secrets (AGENTS.md rule 14) --------------------------------------------------
+// ---- 12. no secrets (AGENTS.md rule 16) --------------------------------------------------
 const REPO = path.join(__dirname, '..');
 const textFile = f => /\.(html|js|py|md|json|txt)$/.test(f) || f === '_redirects';
 const tracked = [];

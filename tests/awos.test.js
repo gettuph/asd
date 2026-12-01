@@ -1,0 +1,216 @@
+'use strict';
+// 1G0 AWOS card (v1.52): transcript parser, magnetic wind, card contents, stale cutoff.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { ctx, x } = require('./harness');
+const { parseAwos, awosNormalize, awosWindText, renderAwosCard, awosIsStale } = ctx;
+
+const T = Date.parse('2026-12-01T20:57:55Z');
+const P = (text, t = T) => parseAwos(text, t);
+const REAL_2057 = 'Altimeter unverified. METAR unavailable. WOOD COUNTY AIRPORT AWOS, 2057 Z, weather, wind 150 at 5, visibility 10, clear below 12000, temperature 6, dew point 1, altimeter 3020.';
+const REAL_2140 = 'Altimeter unverified. METAR unavailable. WOOD AWOS, 2140 Z, wind 130 at 3, visibility 10, clear below 12. Temperature 6, dew point 2, altimeter 3019.';
+const GARBLED = 'Wood County airport automated weather. Wind 200 at wind. Temperature 54, dew point wind. Altimeter 3020 wind.';
+const APT = () => x.AIRPORTS.find(a => a.icao === '1G0');
+
+test('real station reports decode to a METAR-style line', () => {
+  assert.equal(P(REAL_2057).rawOb, '1G0 012057Z AUTO 15005KT 10SM CLR 06/01 A3020');
+  assert.equal(P(REAL_2140, Date.parse('2026-12-01T21:40:37Z')).rawOb, '1G0 012140Z AUTO 13003KT 10SM CLR 06/02 A3019');
+  assert.equal(P('Wood County Airport automated weather observation 0041 Z. Wind 240 at 8. Visibility 10. Ceiling 4100 overcast. Temperature 5, dew point 1. Altimeter 3021.', Date.parse('2026-12-01T00:41:00Z')).rawOb,
+    '1G0 010041Z AUTO 24008KT 10SM OVC041 05/01 A3021');
+});
+
+test('decoded fields match what the METAR cards use', () => {
+  const m = P(REAL_2057);
+  assert.equal(m.icaoId, '1G0');
+  assert.equal(m.obsTime, Math.round(T / 1000));
+  assert.equal(m.wdir, 150); assert.equal(m.wspd, 5); assert.equal(m.wgst, null);
+  assert.equal(m.visib, '10+');
+  assert.deepEqual(JSON.parse(JSON.stringify(m.clouds)), [{ cover: 'CLR' }]);
+  assert.equal(m.temp, 6); assert.equal(m.dewp, 1);
+  assert.equal(m.altim, 30.2);
+  assert.equal(ctx.fmtAlt(m.altim), '30.20" Hg');
+  assert.ok(Math.abs(m.elev * 3.28084 - 673) < 0.01, 'elevation in metres for fmtDA');
+  assert.equal(m.fltCat, 'VFR');
+});
+
+test('garbled, conflicting, or impossible transcripts are not decoded (transcript only)', () => {
+  assert.equal(P(GARBLED), null);
+  assert.equal(P('wind 150 at 5. visibility 10. clear below 12000. temperature 6. dew point 1. altimeter 3020. wind 160 at 5. visibility 10. clear below 12000. temperature 6. dew point 1. altimeter 3020.'), null, 'loop repeated with a different wind');
+  assert.equal(P('wind 150 at 5 visibility 10 clear below 12000 temperature 6 dew point 8 altimeter 3020'), null, 'dew point above temperature');
+  assert.equal(P('wind 150 at 5 visibility 10 clear below 12000 temperature 6 dew point 1'), null, 'no altimeter');
+  assert.equal(P('wind 150 at 5 visibility 10 temperature 6 dew point 1 altimeter 3020'), null, 'no sky condition');
+  assert.equal(P('wind 155 at 5 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020'), null, 'wind direction not in tens');
+  assert.equal(P('wind 150 at 5 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3520'), null, 'altimeter out of range');
+  assert.equal(P('wind 150 at 5 visibility 10 broken temperature 6 dew point 1 altimeter 3020'), null, 'cover with no height');
+  assert.equal(P('wind 150 at 5 gusts 4 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020'), null, 'gust below the wind speed');
+  assert.equal(P(''), null);
+  assert.equal(P(null), null);
+});
+
+test('wind: calm, variable, gusts, variable between', () => {
+  assert.match(P('wind calm visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 00000KT /);
+  assert.match(P('wind 0 at 0 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 00000KT /);
+  assert.match(P('wind variable at 4 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / VRB04KT /);
+  assert.match(P('wind 270 at 15 gusts 25 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 27015G25KT /);
+  assert.match(P('wind 270 at 15 peak gusts to 25 knots visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 27015G25KT /);
+  assert.match(P('wind 200 at 12, wind variable between 170 and 230, visibility 7, clear below 12000, temperature 6, dew point 1, altimeter 3020').rawOb, / 20012KT 170V230 7SM /);
+  assert.match(P('wind 090 at 6 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 09006KT /);
+});
+
+test('visibility: whole, fractions, mixed, less than', () => {
+  const v = t => P(`wind calm visibility ${t} clear below 12000 temperature 6 dew point 1 altimeter 3020`);
+  assert.equal(v('7').visib, 7);
+  assert.equal(v('1 1/2').visib, 1.5);
+  assert.match(v('1 1/2').rawOb, / 1 1\/2SM /);
+  assert.equal(v('1 and 1/2').visib, 1.5);
+  assert.equal(v('3/4').visib, 0.75);
+  assert.equal(v('three quarters').visib, 0.75);
+  assert.equal(v('one half').visib, 0.5);
+  const lt = v('less than 1/4');
+  assert.equal(lt.visib, 0.25); assert.ok(lt.visLess); assert.match(lt.rawOb, / M1\/4SM /);
+  assert.equal(lt.visText, 'Less than 1/4 SM');
+  assert.equal(v('10').visText, '10+ SM');
+  assert.equal(v('12'), null, 'AWOS reports at most 10');
+});
+
+test('sky: layers, ceiling, clear, indefinite ceiling / vertical visibility', () => {
+  const s = t => P(`wind calm visibility 10 ${t} temperature 6 dew point 1 altimeter 3020`);
+  assert.match(s('few 800, ceiling 1500 broken, overcast 3000').rawOb, / FEW008 BKN015 OVC030 /);
+  assert.match(s('few at 2500 4100 broken').rawOb, / FEW025 BKN041 /);
+  assert.match(s('scattered 2500 broken 4000').rawOb, / SCT025 BKN040 /);
+  assert.match(s('sky clear below 12000').rawOb, / CLR /);
+  assert.match(s('ceiling eight hundred overcast').rawOb, / OVC008 /);
+  assert.match(s('clear below one two thousand').rawOb, / CLR /);
+  assert.match(s('indefinite ceiling 200').rawOb, / VV002 /);
+  assert.match(s('sky obscured vertical visibility 100').rawOb, / VV001 /);
+  assert.equal(s('ceiling 1500 broken').fltCat, 'MVFR');
+  assert.equal(s('ceiling 800 overcast').fltCat, 'IFR');
+  assert.equal(s('indefinite ceiling 200').fltCat, 'LIFR');
+  assert.equal(s('broken 4000 scattered 2500'), null, 'layers out of order');
+});
+
+test('temperature and dew point below zero; spoken numbers', () => {
+  const m = P('wind calm visibility 10 clear below 12000 temperature minus 2 dew point minus 3 altimeter 2992');
+  assert.equal(m.temp, -2); assert.equal(m.dewp, -3); assert.match(m.rawOb, / M02\/M03 A2992$/);
+  assert.equal(P('wind calm visibility 10 clear below 12000 temperature -2 dew point -3 altimeter 2992').temp, -2);
+  const w = P('wind two seven zero at one five. visibility one zero. ceiling four thousand one hundred overcast. temperature one two, dew point zero five. altimeter two niner niner two.');
+  assert.equal(w.rawOb.replace(/^1G0 \d{6}Z /, ''), 'AUTO 27015KT 10SM OVC041 12/05 A2992');
+  assert.equal(awosNormalize('clear below one two thousand').trim(), 'clear below 12000');
+  assert.equal(awosNormalize('2 thousand 500 overcast').trim(), '2500 overcast');
+  assert.equal(awosNormalize('ceiling one two thousand, four thousand one hundred').trim(), 'ceiling 12000 4100');
+  assert.equal(awosNormalize('altimeter 30.20').trim(), 'altimeter 30.20');
+  assert.equal(P('wind calm visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 30.20').altim, 30.2);
+});
+
+test('present weather, thunderstorm, lightning', () => {
+  const w = t => P(`wind calm visibility 2 ${t} ceiling 900 overcast temperature 6 dew point 5 altimeter 3000`);
+  assert.equal(w('light rain mist').wxString, '-RA BR');
+  assert.equal(w('heavy snow').wxString, '+SN');
+  assert.equal(w('freezing rain').wxString, 'FZRA');
+  assert.equal(w('light drizzle fog').wxString, '-DZ FG');
+  assert.equal(w('haze').wxString, 'HZ');
+  assert.equal(w('unknown precipitation').wxString, 'UP');
+  assert.equal(w('thunderstorm heavy rain').wxString, '+TSRA');
+  assert.equal(w('thunderstorm').wxString, 'TS');
+  assert.match(P('wind calm visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020 lightning distant west').rawOb, / RMK LTG DSNT W$/);
+});
+
+test('missing sensors read cleanly as missing', () => {
+  const m = P('wind missing. visibility missing. sky condition missing. temperature missing. dew point missing. altimeter 3010.');
+  assert.ok(m);
+  assert.equal(m.rawOb.replace(/^1G0 \d{6}Z /, ''), 'AUTO /////KT ////SM /// ///// A3010');
+  assert.equal(m.fltCat, null, 'no category without visibility and sky');
+  assert.equal(awosWindText(m), 'Wind missing');
+});
+
+test('magnetic wind: shown as broadcast, converted to true (7° W) for the runway sketch', () => {
+  const m = P(REAL_2057);
+  assert.equal(awosWindText(m), '150° magnetic at 5 kt');
+  assert.equal(m.wdirTrue, 143);
+  assert.equal(P('wind 360 at 5 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').wdirTrue, 353);
+  assert.equal(P('wind 010 at 5 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').wdirTrue, 3);
+  const html = renderAwosCard(APT());   // state from the next tests is not set yet: loading
+  assert.match(html, /Loading 1G0 AWOS/);
+});
+
+// ---- card ----------------------------------------------------------------------------------
+const reply = (over = {}) => ({ icao: '1G0', transcript: REAL_2057, transcript_id: 56349, transcript_valid_at: new Date(Date.now() - 6 * 60000).toISOString(),
+  call_status: 'ready', source: 'phone', has_audio: true, notice: 'Unofficial. Not for operational use. Confirm on frequency.', official: false, ...over });
+
+test('card: transcript as received, labelled METAR-style line, decoded grid, notice, attribution, status, Play recording', () => {
+  const d = reply();
+  x.setAwosState({ latest: d, good: d });
+  const html = renderAwosCard(APT());
+  assert.ok(html.includes('Altimeter unverified. METAR unavailable. WOOD COUNTY AIRPORT AWOS'), 'ATIS Relay warnings kept in the transcript');
+  assert.ok(html.includes('Transcribed from AWOS — may contain errors'));
+  assert.match(html, /1G0 \d{6}Z AUTO 15005KT 10SM CLR 06\/01 A3020/, 'report time comes from ATIS Relay\'s valid time');
+  assert.ok(html.includes('150° magnetic at 5 kt'));
+  assert.ok(html.includes('Clear below 12,000 ft'));
+  assert.ok(html.includes('30.20&quot; Hg') || html.includes('30.20" Hg'));
+  assert.match(html, /DA -?[\d,]+ ft/);
+  assert.match(html, /cat-badge cat-VFR/);
+  assert.ok(html.includes('⚠️ Unofficial. Not for operational use. Confirm on frequency.'));
+  assert.match(html, /Data: <a href="https:\/\/atisrelay\.com"/);
+  assert.match(html, /Status: ready/);
+  assert.match(html, /data-awos-play="56349"[^>]*>Play recording</);
+  assert.match(html, /data-key="rwy-1G0"/);
+  assert.match(html, /Wind 150° magnetic at 5 kt/, 'sketch label shows the broadcast wind');
+  assert.ok(!/TAF/.test(html), 'no TAF');
+  assert.ok(!/autoplay/i.test(html));
+});
+
+test('card: undecodable transcript is shown as received, with no decoded line or badge', () => {
+  const d = reply({ transcript: GARBLED });
+  x.setAwosState({ latest: d, good: d });
+  const html = renderAwosCard(APT());
+  assert.ok(html.includes('Wind 200 at wind'));
+  assert.ok(!html.includes('Transcribed from AWOS'));
+  assert.ok(!/cat-badge/.test(html));
+  assert.match(html, /Not every field could be read/);
+  assert.ok(html.includes('Unofficial. Not for operational use. Confirm on frequency.'));
+});
+
+test('card: unknown warnings and a non-ready status are shown, never hidden', () => {
+  const d = reply({ warning: 'Station audio degraded', call_status: 'calling' });
+  x.setAwosState({ latest: d, good: d });
+  const html = renderAwosCard(APT());
+  assert.ok(html.includes('Station audio degraded'));
+  assert.match(html, /Status: calling/);
+});
+
+test('card: keeps the last report when the newest reply has none; Play hidden once it is no longer current', () => {
+  const good = reply({ transcript_valid_at: new Date(Date.now() - 80 * 60000).toISOString() });
+  x.setAwosState({ latest: { icao: '1G0', transcript: null, transcript_id: null, call_status: 'na', has_audio: false }, good });
+  const html = renderAwosCard(APT());
+  assert.ok(html.includes('WOOD COUNTY AIRPORT AWOS'));
+  assert.match(html, /more than 75 minutes old/);
+  assert.ok(awosIsStale());
+  assert.ok(!/data-awos-play/.test(html));
+  assert.match(html, /Status: na/);
+});
+
+test('stale cutoff is 75 minutes, like METARs', () => {
+  x.setAwosState({ latest: reply(), good: reply({ transcript_valid_at: new Date(Date.now() - 74 * 60000).toISOString() }) });
+  assert.ok(!awosIsStale());
+  x.setAwosState({ latest: reply(), good: reply({ transcript_valid_at: new Date(Date.now() - 76 * 60000).toISOString() }) });
+  assert.ok(awosIsStale());
+});
+
+test('card: error before any report, and error with a kept report', () => {
+  x.setAwosState({ err: 'ATIS Relay not responding' });
+  assert.match(renderAwosCard(APT()), /1G0 AWOS unavailable right now \(ATIS Relay not responding\)/);
+  x.setAwosState({ latest: reply(), good: reply(), err: 'network error' });
+  assert.match(renderAwosCard(APT()), /Couldn't refresh 1G0 AWOS \(network error\)/);
+  x.setAwosState({ latest: { icao: '1G0', transcript: null, call_status: 'na' } });
+  assert.match(renderAwosCard(APT()), /No 1G0 AWOS report from the last hour/);
+});
+
+test('1G0 runway table and FAA footprints: 10/28 and 18/36', () => {
+  const r = x.RUNWAYS['1G0'];
+  assert.equal(r.map(w => `${w.le}/${w.he}`).join(' '), '10/28 18/36');
+  const fx = require('./fixtures/faa_runways.json');
+  const apt = APT();
+  const geo = ctx.parseFaaRunways(fx['1G0'].features, apt.lat, apt.lon);
+  assert.equal(geo.length, 2);
+  assert.ok(Math.abs(geo[0].hdg - 91) <= 2 || Math.abs(geo[0].hdg - 271) <= 2, `10/28 heading ${geo[0].hdg}`);
+});

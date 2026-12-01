@@ -1,0 +1,38 @@
+{
+ "transcript": "Altimeter unverified. METAR unavailable. WOOD AWOS, 2140 Z, wind 130 at 3, visibility 10, clear below 12. Temperature 6, dew point 2, altimeter 3019.",
+ "transcript_letter": null,
+ "transcript_valid_time": 1796161237,
+ "transcript_valid_at": "2026-12-01T21:40:37Z",
+ "call_status": "ready",
+ "audio": "https://atisrelay.com/api/audio/FAKE-TOKEN",
+ "metar": {
+  "raw": "No observation available as of 21:45:51 Z",
+  "Observation Time": "21:45:51 Z",
+  "Receipt Time": "21:45:51 Z",
+  "flight_rules": "UNKWN",
+  "observation_time": "21:45:51 Z",
+  "receipt_time": "21:45:51 Z"
+ },
+ "taf": {
+  "raw": null,
+  "issued_at": null,
+  "valid_from": null,
+  "valid_to": null,
+  "notice": "TAF unavailable right now"
+ },
+ "datis": null,
+ "airport": {
+  "id": 13276,
+  "name": "WOOD COUNTY RGNL",
+  "city": "BOWLING GREEN",
+  "state_code": "OH",
+  "faa_loc_id": "1G0",
+  "latitude": "41.391",
+  "longitude": "-83.63013888",
+  "elevation": "673.0",
+  "manager_phone": "(000) 000-0000"
+ },
+ "transcript_id": 56373,
+ "feedback_token": "FAKE-FEEDBACK",
+ "source": "phone"
+}

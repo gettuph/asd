@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.51** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.52** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -8,6 +8,7 @@ Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). Al
 - One static file, `site/index.html` (HTML, CSS, and JavaScript inline). No framework and no build step. Everything served lives in `site/`; docs, tests, and the deploy script sit at the repo root.
 - Hosted on Netlify (site `aert2800wx`). The publish directory is `site/`.
 - `netlify/functions/atis.js` is a Netlify Function (Lambda-compatible) that relays D-ATIS from ATIS Relay. It holds the key (`ATIS_RELAY_KEY`, a Netlify environment variable, never in the repo), answers only for allow-listed airports (`ALLOWED`: KDTW, KCLE, KCMH, KIND — must match `ATIS_AIRPORTS`; a static check enforces it), and caches responses on Netlify's durable CDN cache. The dashboard asks for `?icao=XXXX&b=N`, where N is the current 5-minute time bucket (`BUCKET_S` = 300); the function accepts only the current bucket ±1 (anything else: 400 `bad_bucket`, not cached, no upstream call) and caches each bucket's answer for 600 s, and a warm instance reuses its last answer for 5 minutes. So ATIS Relay sees about one request per airport per 5 minutes, however many browsers are open or Refresh presses happen. Requests without `b` are cached 300 s. On `429` it waits at least `Retry-After` (minimum 60 s) and caches that refusal for the same time.
+- `netlify/functions/awos.js` (v1.52) relays the 1G0 AWOS transcript from ATIS Relay with the same key. It reads only `GET /api/atis_relay_airport?icao=1G0` and never places a phone call (the owner's receive-only station provides the reports). `?b=N` works like the D-ATIS bucket (current 5-minute bucket ±1, else 400 `bad_bucket`; each bucket cached 600 s on the durable CDN; warm-instance memo 300 s; `429` → wait at least `Retry-After`, minimum 60 s). Every top-level field passes through except the key-protected `audio` link and `feedback_token`; the `airport` record is trimmed to name, FAA ID, elevation, position, city, state; it adds `has_audio`, a default `notice` and `official: false`, and `fetched_at`. `?audio=<transcript_id>` (digits only, and only the current report, else 404 `audio_not_current`) asks ATIS Relay's audio link with the key, reads its redirect without following it (`redirect: 'manual'`, so the key goes only to atisrelay.com), and answers 302 to the signed file (which expires after 5 minutes); browser `no-store`, CDN cache 120 s.
 - The FAA ADDS runway-footprint layer (`services6.arcgis.com/ssFJjBXIUyZDrSYZ/.../Runways/FeatureServer/0`) is fetched directly; it sends `Access-Control-Allow-Origin: *`, so no proxy rule is needed. Its quota is about 6000 request units per minute per client, so it is fetched once per 56 days, not per refresh.
 - `_redirects` provides same-origin reverse proxies:
 
@@ -33,9 +34,9 @@ Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). Al
 
 ## 2. Airports
 
-There are 16 airports in three distance groups. Each has ICAO code, name, city, distance, latitude/longitude, and runway headings for wind components.
+There are 17 airports in three distance groups. Each has ICAO code (FAA ID for 1G0), name, city, distance, latitude/longitude, and runway headings for wind components.
 
-- **Local (35 mi or less):** KTOL, KTDZ, KFDY, KDUH
+- **Local (35 mi or less):** 1G0, KTOL, KTDZ, KFDY, KDUH — in that order; 1G0 first (owner, v1.52). 1G0 has no METAR or TAF (its AWOS isn't on the FAA network), so it is left out of the AWC request ids (`IDS`) and shown as the AWOS card (§4a). Its header has no distance (it is the reference point).
 - **Area (36–90 mi):** KADG, KDTW, KFWA, KJXN, KMFD
 - **Region (more than 90 mi):** KAZO, KCLE, KCMH, KDAY, KGRR, KIND, KMIE
 - KIND (181 mi, 158 nm) is outside the 150 nm hazard radius used for PIREPs, SIGMETs, and G-AIRMETs; the radius stays at 150 nm by the owner's choice.
@@ -77,7 +78,7 @@ Each card shows, in this order:
    - Footer: "Data: ATIS Relay" linked to https://atisrelay.com · "Digital ATIS from FAA SWIM — **NOT FOR OPERATIONAL USE**" (the FAA SWIM warning the API terms require, in bold, next to the source), and a Refresh button on the right. Refresh fetches right away ("Refreshing…") but works at most once per 5 minutes after the last fetch (`ATIS_MANUAL_MS`); while locked it is dimmed and reads "Refresh available HHMMZ", and it re-enables itself when the lockout ends. The function enforces the same 5-minute window.
    - Also shown during an AWC outage (after the TAF), since it doesn't depend on AWC.
 6. **Runway winds** (collapsible): a north-up SVG sketch (`runwaySketchSvg`) of the airport's actual runway layout. It is always shown when runway data exists.
-   - **Geometry source:** the FAA ADDS "Runways" footprint layer (ArcGIS FeatureServer, public, CORS-open, no key), queried once per airport at page load by a ±0.03° envelope around the airport point (`fetchRunwayGeo`). Results are cached in `localStorage` (`asd.rwygeo.v2`) for 56 days, the FAA's publication cycle. The nearest airport's polygons are kept; helipads (`H…`) and closed/unverified (`…X`) designators are dropped (`parseFaaRunways`). The caption reads "FAA runway footprints".
+   - **Geometry source:** the FAA ADDS "Runways" footprint layer (ArcGIS FeatureServer, public, CORS-open, no key), queried once per airport at page load by a ±0.03° envelope around the airport point (`fetchRunwayGeo`). Results are cached in `localStorage` (`asd.rwygeo.v3`; v3 in v1.52 added 1G0) for 56 days, the FAA's publication cycle. The nearest airport's polygons are kept; helipads (`H…`) and closed/unverified (`…X`) designators are dropped (`parseFaaRunways`). The caption reads "FAA runway footprints".
    - Each footprint polygon is reduced to its centerline and width (`ringAxis`, principal axis); the true heading comes from the geometry and the low-numbered end is the one whose outbound bearing matches its designator. Runways are drawn to scale in position, length, and orientation; pavement width is exaggerated to a minimum of 7 units so it reads on screen.
    - **Fallback:** if the FAA layer is unreachable and nothing is cached, the sketch uses the `RUNWAYS` heading table (lines through a common center) and the caption reads "Runway headings (FAA footprints unavailable)". Table headings are checked against the footprints in `npm test`.
    - A blue arrow points from the direction the wind blows **from** toward the center; the legend reads "Wind 060° at 7 kt" (plus "gusting N kt"). "N ↑" marks north.
@@ -90,6 +91,23 @@ Each card shows, in this order:
    - No wind callouts and no VFR/IFR summary callout.
 
 Open `<details>` panels (TAF, runway winds, SUA) must stay open through the 2-minute re-render.
+
+### 4a. 1G0 AWOS card (v1.52)
+
+Wood County's AWOS-3PT (120.725) isn't long-line disseminated. The owner's receive-only station records the broadcast and uploads it to ATIS Relay, which transcribes it. The card is first in the ≤ 35 mi tab and looks like the METAR cards:
+
+1. **Header:** "1G0", "Wood County Regional · Bowling Green, OH", flight-category badge (only when the report decodes and has visibility and sky), report time and age from ATIS Relay's `transcript_valid_at` (age colors as for METARs), NWS alert badges.
+2. **Transcript** exactly as received, including ATIS Relay's own warnings at the start ("Altimeter unverified. METAR unavailable.").
+3. **METAR-style line**, labelled "Transcribed from AWOS — may contain errors · wind direction magnetic", e.g. `1G0 012057Z AUTO 15005KT 10SM CLR 06/01 A3020`, then the same decoded grid as METAR cards (wind, visibility, sky, altimeter in inHg, temperature, dew point, density altitude from the 673 ft field elevation). No TAF.
+   - **Parser (`parseAwos`):** spoken or written numbers ("one five zero", "four thousand one hundred", "one half", "12,000"); wind calm / variable / gusts / "variable between"; visibility whole, fractions, mixed, "less than" (10 shows as 10+); present weather (light/heavy rain, snow, drizzle, freezing rain/drizzle, unknown precipitation, thunderstorm, fog, freezing fog, mist, haze, smoke) and "lightning distant …" (as `RMK LTG DSNT …`); sky few/scattered/broken/overcast in either order ("few 2500", "ceiling 4100 overcast"), "clear below 12000" (also "12"), indefinite ceiling / vertical visibility (`VV`); minus temperatures; altimeter "3020" or "30.20"; "missing" for any sensor.
+   - It decodes only when wind, visibility, sky, temperature, dew point, and altimeter all read cleanly: every mention of a field must give the same valid value (a repeated loop with a different number fails), wind in tens of degrees, gust above the wind, visibility ≤ 10, layer heights in hundreds of feet and rising, dew point not above temperature, altimeter 27–32 inHg. Otherwise the card shows the transcript and "Not every field could be read from this transcript, so it is shown as received only."
+   - **Magnetic wind:** AWOS voice winds are magnetic (METARs are true). The card shows the broadcast direction ("150° magnetic at 5 kt"; the METAR-style line keeps the broadcast number). The Runway winds sketch is drawn on true north, so its arrow and components use magnetic + `AWOS_MAG_VAR` (−7, i.e. 7.0° W, NOAA WMM-2025 at 1G0, Dec 2026); its legend shows the magnetic wind.
+4. **Notice bar:** "⚠️ Unofficial. Not for operational use. Confirm on frequency." (ATIS Relay's notice, word for word). A different `notice` or any unknown text field from ATIS Relay is shown below it.
+5. **Footer:** "Data: ATIS Relay" (linked) · "Status: <call_status>" (and "Marked official by ATIS Relay" if `official` is ever true), with a **Play recording** button on the right when the shown report is the current one and has audio. The button plays the report's recording through the function (one hidden `<audio id="awosAudio">` outside the cards, so the 2-minute re-render doesn't stop it); it reads "Loading recording…", "Pause recording", or "Recording unavailable — try again". Nothing plays without a click.
+6. **Runway winds:** 10/28 (4,199 ft) and 18/36 (2,628 ft) from the FAA footprints, as on other cards.
+
+- **Last good report:** a reply with no transcript (ATIS Relay returns one only for the past hour) keeps the last report on the card; after 24 h it is dropped. Failed fetch: "Couldn't refresh 1G0 AWOS (reason). Showing the report received HHMMZ."; nothing yet: "Loading 1G0 AWOS…" or "1G0 AWOS unavailable right now (reason)."; no report: "No 1G0 AWOS report from the last hour."
+- **Stale:** at 75 minutes (same as METARs) the card says "This AWOS report is more than 75 minutes old and may be out of date." and the stale banner lists "1G0 AWOS ≥ 75 min old".
 
 ## 5. Charts tab
 
@@ -122,7 +140,7 @@ Shown in this order:
   - Covered event types are listed in `ALERT_TYPES`: tornado, severe thunderstorm, heat, winter and cold, dense fog, high wind and wind advisory, and air quality. Badge labels are not abbreviated when there's room.
   - Clicking a badge opens an opaque modal with the headline, description, instructions, expiration time in EST/EDT, and the issuing office. It closes with ×, a click on the overlay, or Escape.
 - **Stale data banner** (purple):
-  - Triggers when a METAR is 75 minutes old or more, a TAF has expired (`validTimeTo` is in the past), or the winds aloft model hour is more than 2 h old. It checks only after the first successful fetch, then every minute, and again as soon as each new METAR set arrives.
+  - Triggers when a METAR or the 1G0 AWOS report is 75 minutes old or more, a TAF has expired (`validTimeTo` is in the past), or the winds aloft model hour is more than 2 h old. It checks only after the first successful fetch, then every minute, and again as soon as each new METAR set arrives.
   - It judges only fresh data (v1.51): if our own copy is more than 3 minutes old and no refresh was tried in the last 2 minutes (a missed refresh, e.g. after sleep), the check runs a full refresh instead and decides on the new data. If that refresh fails, the next check shows the banner as before.
   - It lists the affected airports and says: "Check aviationweather.gov directly for current conditions."
 - **METAR outage banner** (red):
@@ -198,6 +216,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`.
 | Version check | 5 min |
 | Airport lookup | on demand only (Go / Enter) |
 | D-ATIS (KDTW, KCLE, KCMH, KIND) | per airport, only while its panel is open: on open, then every 10 min; Refresh button at most once per 5 min (function serves one cached copy per 5-min bucket) |
+| 1G0 AWOS | with each 2-min weather refresh (at most once a minute); the function serves one cached copy per 5-min bucket |
 | FAA runway footprints | once per page load, served from a 56-day localStorage cache |
 | NWS alerts | 15 min |
 | Winds aloft (Open-Meteo) | 60 min |

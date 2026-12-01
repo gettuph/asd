@@ -29,8 +29,9 @@ The in-app update banner still appears when a new version is released.
   - `version.txt` — current version; the app checks it to show an "update available" banner
   - `manifest.json`, `favicon.svg`, `favicon.ico`, `icon-*.png` — home-screen/PWA metadata and tab icon (`icon-72.png` / `icon-108.png` are the header logo)
 - `netlify/functions/atis.js` — D-ATIS relay (holds the ATIS Relay key from the `ATIS_RELAY_KEY` environment variable; KDTW, KCLE, KCMH, KIND; one cached copy per airport per 5-minute bucket)
+- `netlify/functions/awos.js` — 1G0 AWOS relay (same key; latest station transcript, one cached copy per 5-minute bucket, never dials; `?audio=` redirects to the current report's recording)
 - `scripts/deploy.py` — uploads `site/` and `netlify/functions/` to Netlify with the file-digest API (`--draft` for a preview)
-- `tests/`, `package.json` — static checks and unit tests (`tests/fixtures/` holds saved FAA runway footprints) (`npm test`, Node 20+, no dependencies). Not scheduled; run on demand.
+- `tests/`, `package.json` — static checks and unit tests (`tests/fixtures/` holds saved FAA runway footprints and sample ATIS Relay replies) (`npm test`, Node 20+, no dependencies). Not scheduled; run on demand.
 - `AGENTS.md`, `INTENT.md`, `SPEC.md`, `BACKLOG.md` — project docs for contributors and AI agents
 
 ## Deploy

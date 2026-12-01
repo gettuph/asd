@@ -1,0 +1,127 @@
+'use strict';
+// Netlify Function netlify/functions/awos.js — exercised with a fake fetch; nothing leaves the machine.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const fixture = require('./fixtures/awos_1g0.json');
+const fn = require(path.join(__dirname, '..', 'netlify', 'functions', 'awos.js'));
+const SIGNED = 'https://ownnav-maps.s3.us-east-2.amazonaws.com/weather_reports/1G0-test.mp3?X-Amz-Signature=abc';
+
+// routes: url -> { status, body, headers } (or a function returning one)
+function fakeFetch(routes) {
+  const calls = [];
+  const f = async (url, opts = {}) => {
+    calls.push({ url, opts });
+    let r = routes[url.split('?')[0]] || { status: 404, body: {} };
+    if (typeof r === 'function') r = r(url, opts);
+    const h = r.headers || {};
+    return { status: r.status, ok: r.status >= 200 && r.status < 300, headers: { get: k => h[k.toLowerCase()] ?? null }, json: async () => r.body };
+  };
+  f.calls = calls;
+  return f;
+}
+const AIRPORT = 'https://atisrelay.com/api/atis_relay_airport';
+const AUDIO = 'https://atisrelay.com/api/audio/FAKE-TOKEN';
+const okRoutes = (over = {}) => ({ [AIRPORT]: { status: 200, body: fixture }, [AUDIO]: { status: 302, body: {}, headers: { location: SIGNED } }, ...over });
+async function call(qs, { routes = okRoutes(), key = 'test-key', reset = true } = {}) {
+  if (reset) fn._internals.reset();
+  const saved = { fetch: global.fetch, key: process.env.ATIS_RELAY_KEY };
+  global.fetch = fakeFetch(routes);
+  if (key == null) delete process.env.ATIS_RELAY_KEY; else process.env.ATIS_RELAY_KEY = key;
+  try {
+    const res = await fn.handler({ queryStringParameters: qs });
+    let json = null; try { json = JSON.parse(res.body); } catch {}
+    return { res, json, calls: global.fetch.calls };
+  } finally { global.fetch = saved.fetch; if (saved.key == null) delete process.env.ATIS_RELAY_KEY; else process.env.ATIS_RELAY_KEY = saved.key; }
+}
+const bucket = () => String(Math.floor(Date.now() / 1000 / fn._internals.BUCKET_S));
+
+test('reads 1G0 with the key in X-Api-Key and a descriptive User-Agent; never dials; key never in the reply', async () => {
+  const { res, calls } = await call({ b: bucket() });
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://atisrelay.com/api/atis_relay_airport?icao=1G0');
+  assert.equal(calls[0].opts.headers['X-Api-Key'], 'test-key');
+  assert.match(calls[0].opts.headers['User-Agent'], /^ASD-BGSU\/\d+\.\d+ \(\+https:\/\/aert2800wx\.netlify\.app\)$/);
+  assert.ok(!calls.some(c => /dial/.test(c.url)));
+  assert.doesNotMatch(res.body, /test-key/);
+});
+
+test('passes transcript, times, status and warnings through; drops audio link and feedback token; trims airport', async () => {
+  const { json } = await call({ b: bucket() });
+  assert.equal(json.transcript, fixture.transcript);
+  assert.equal(json.transcript_id, fixture.transcript_id);
+  assert.equal(json.transcript_valid_at, fixture.transcript_valid_at);
+  assert.equal(json.call_status, 'ready');
+  assert.equal(json.source, fixture.source);
+  assert.ok(!('audio' in json) && !('feedback_token' in json));
+  assert.doesNotMatch(JSON.stringify(json), /FAKE-TOKEN|FAKE-FEEDBACK/);
+  assert.equal(json.has_audio, true);
+  assert.equal(json.notice, 'Unofficial. Not for operational use. Confirm on frequency.');
+  assert.equal(json.official, false);
+  assert.deepEqual(Object.keys(json.airport).sort(), ['city', 'elevation', 'faa_loc_id', 'latitude', 'longitude', 'name', 'state_code']);
+  const extra = await call({ b: bucket() }, { routes: okRoutes({ [AIRPORT]: { status: 200, body: { ...fixture, warning: 'Station offline' } } }) });
+  assert.equal(extra.json.warning, 'Station offline');
+});
+
+test('bucket: only the current 5-minute bucket (±1) is served; others are refused without calling upstream', async () => {
+  const cur = Number(bucket());
+  for (const b of [String(cur - 1), String(cur + 1)]) assert.equal((await call({ b })).res.statusCode, 200);
+  for (const b of [String(cur + 5), 'abc', '-1']) {
+    const { res, calls } = await call({ b });
+    assert.equal(res.statusCode, 400); assert.equal(calls.length, 0); assert.equal(res.headers['Cache-Control'], 'no-store');
+  }
+});
+
+test('cache: durable CDN cache per bucket, never more than 24 h; warm instance memo avoids a second upstream read', async () => {
+  const { res } = await call({ b: bucket() });
+  const s = Number(/s-maxage=(\d+)/.exec(res.headers['Netlify-CDN-Cache-Control'])[1]);
+  assert.match(res.headers['Netlify-CDN-Cache-Control'], /public, durable/);
+  assert.ok(s <= 600 && s <= 86400);
+  const again = await call({ b: bucket() }, { reset: false });
+  assert.equal(again.calls.length, 0);
+});
+
+test('429: backs off for at least Retry-After (min 60 s) and does not call again meanwhile', async () => {
+  const { res, json } = await call({ b: bucket() }, { routes: okRoutes({ [AIRPORT]: { status: 429, body: {}, headers: { 'retry-after': '120' } } }) });
+  assert.equal(res.statusCode, 503); assert.equal(json.error, 'rate_limited'); assert.equal(res.headers['Retry-After'], '120');
+  const again = await call({ b: bucket() }, { reset: false });
+  assert.equal(again.calls.length, 0); assert.equal(again.res.statusCode, 503);
+  const low = await call({ b: bucket() }, { routes: okRoutes({ [AIRPORT]: { status: 429, body: {}, headers: { 'retry-after': '5' } } }) });
+  assert.equal(low.json.retry_after, 60);
+});
+
+test('errors: missing key, rejected key, upstream down, 204 (no report)', async () => {
+  assert.equal((await call({ b: bucket() }, { key: null })).json.error, 'not_configured');
+  assert.equal((await call({ b: bucket() }, { routes: okRoutes({ [AIRPORT]: { status: 401, body: {} } }) })).json.error, 'upstream_auth');
+  assert.equal((await call({ b: bucket() }, { routes: { [AIRPORT]: () => { throw new Error('down'); } } })).json.error, 'upstream_unreachable');
+  const none = await call({ b: bucket() }, { routes: okRoutes({ [AIRPORT]: { status: 204, body: null } }) });
+  assert.equal(none.res.statusCode, 200); assert.equal(none.json.transcript, null); assert.equal(none.json.call_status, 'na');
+});
+
+test('audio: current report only; key sent to atisrelay.com only; browser redirected to the signed file; not stored', async () => {
+  const id = String(fixture.transcript_id);
+  const { res, calls } = await call({ audio: id });
+  assert.equal(res.statusCode, 302);
+  assert.equal(res.headers.Location, SIGNED);
+  assert.equal(res.headers['Cache-Control'], 'no-store');
+  const s = Number(/s-maxage=(\d+)/.exec(res.headers['Netlify-CDN-Cache-Control'])[1]);
+  assert.ok(s <= 240, 'cached redirect expires well before the 5-minute signed link');
+  const audioCall = calls.find(c => c.url === AUDIO);
+  assert.equal(audioCall.opts.redirect, 'manual', 'the redirect is read, not followed with the key');
+  assert.equal(audioCall.opts.headers['X-Api-Key'], 'test-key');
+  assert.ok(!calls.some(c => c.url.startsWith('https://ownnav-maps')), 'the function never fetches the signed file');
+  for (const c of calls) assert.ok(c.url.startsWith('https://atisrelay.com/'), c.url);
+  assert.doesNotMatch(res.body, /test-key/);
+});
+
+test('audio: bad or old ids are refused; expired link reported', async () => {
+  for (const bad of ['abc', '1;2', '', '1'.repeat(20)]) assert.equal((await call({ audio: bad })).res.statusCode, 400);
+  const old = await call({ audio: '123' });
+  assert.equal(old.res.statusCode, 404); assert.equal(old.json.error, 'audio_not_current');
+  assert.ok(!old.calls.some(c => c.url === AUDIO));
+  const gone = await call({ audio: String(fixture.transcript_id) }, { routes: okRoutes({ [AUDIO]: { status: 404, body: {} } }) });
+  assert.equal(gone.res.statusCode, 404); assert.equal(gone.json.error, 'audio_expired');
+  const noKey = await call({ audio: String(fixture.transcript_id) }, { key: null });
+  assert.equal(noKey.json.error, 'not_configured');
+});
