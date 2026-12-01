@@ -142,14 +142,15 @@ test('card: transcript as received, labelled METAR-style line, decoded grid, not
   x.setAwosState({ latest: d, good: d });
   const html = renderAwosCard(APT());
   // v1.53: ATIS Relay's warnings sit on their own line above the transcript (never dropped); station name reads 1G0 AWOS
-  assert.match(html, /<div class="awos-top"><span class="atis-warn">Altimeter unverified\. METAR unavailable\.<\/span><button[^>]*data-awos-play="56349"[^>]*>Play recording<\/button><\/div>\s*<div class="raw-metar awos-text">1G0 AWOS, 2057 Z, weather, wind 150 at 5/);
+  assert.match(html, /<p class="atis-warn awos-warn">Altimeter unverified\. METAR unavailable\.<\/p><div class="raw-metar awos-frame"><div class="awos-play"><button[^>]*data-awos-play="56349"[^>]*>Play AWOS Recording<\/button><\/div><div class="awos-text">1G0 AWOS, 2057 Z, weather, wind 150 at 5/, 'v1.55: button at the top left inside the transcript frame');
   assert.ok(!html.includes('WOOD COUNTY AIRPORT'));
   assert.ok(html.indexOf('data-awos-play') < html.indexOf('awos-text'), 'Play recording sits above the transcript');
   // v1.54: the METAR-style line (with its label) and decoded fields come first in the card body, like METAR cards
   const body = html.slice(html.indexOf('card-body'));
-  assert.ok(body.indexOf('awos-label') < body.indexOf('class="decoded"') && body.indexOf('class="decoded"') < body.indexOf('awos-top'), 'line and decoded fields above the warnings, Play button, and transcript');
+  assert.ok(body.indexOf('awos-label') < body.indexOf('class="decoded"') && body.indexOf('class="decoded"') < body.indexOf('awos-warn'), 'line and decoded fields above the warnings, Play button, and transcript');
   assert.match(body, /^card-body awos-body"><div class="awos-label">/);
   assert.ok(html.includes('Transcribed from AWOS — may contain errors'));
+  assert.ok(!html.includes('wind direction magnetic'), 'removed from the label in v1.55');
   assert.match(html, /1G0 \d{6}Z AUTO 15005KT 10SM CLR 06\/01 A3020/, 'report time comes from ATIS Relay\'s valid time');
   assert.ok(html.includes('150° magnetic at 5 kt'));
   assert.ok(html.includes('Clear below 12,000 ft'));

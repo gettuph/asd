@@ -134,9 +134,9 @@ check('awos: browser never calls atisrelay.com/api directly', !/atisrelay\.com\/
   check('awos card: "Data: ATIS Relay" attribution links to atisrelay.com', /Data: <a href="https:\/\/atisrelay\.com"/.test(card));
   check('awos card: shows call_status and unknown warnings', /Status: \$\{esc\(status\)\}/.test(card) && /AWOS_KNOWN_FIELDS\.has\(k\)/.test(card));
   check('awos card: no TAF', !/TAF|colorTaf/.test(card));
-  check('awos card: Play recording and ATIS Relay warnings sit above the transcript (v1.53)', card.indexOf('awosPlayHtml(d.transcript_id)') > 0 && card.indexOf('awosPlayHtml(d.transcript_id)') < card.indexOf('awos-text') && /esc\(tx\.warnings\.join/.test(card));
+  check('awos card: ATIS Relay warnings above the transcript frame; Play AWOS Recording at the top left inside it (v1.55)', /esc\(tx\.warnings\.join/.test(card) && card.indexOf('esc(tx.warnings.join') < card.indexOf('awos-frame') && /<div class="raw-metar awos-frame">\$\{canPlay \? `<div class="awos-play">\$\{awosPlayHtml\(d\.transcript_id\)\}<\/div>` : ""\}<div class="awos-text">/.test(card) && src.includes(': "Play AWOS Recording";'));
   check('awos: stale cutoff 75 min (same as METARs) and in the stale banner', /const AWOS_STALE_MIN = 75;/.test(src) && /if \(awosIsStale\(now\)\) issues\.push/.test(src));
-  check('awos: wind shown magnetic, sketch converted to true with the 1G0 variation (7° W)', /const AWOS_MAG_VAR = -7;/.test(src) && card.includes('m.wdirTrue') && card.includes('wind direction magnetic'));
+  check('awos: wind shown magnetic, sketch converted to true with the 1G0 variation (7° W)', /const AWOS_MAG_VAR = -7;/.test(src) && card.includes('m.wdirTrue') && /magnetic at \$\{m\.wspd\} kt/.test(src));
   check('awos: recording player outside the cards, no autoplay, preload none', /<audio id="awosAudio" preload="none" hidden><\/audio>/.test(html) && !/<audio[^>]*autoplay/i.test(html));
   check('awos: recording plays only from the Play button', (src.match(/\.play\(\)/g) || []).length === 1 && /function toggleAwosAudio[\s\S]*?a\.play\(\)/.test(src));
 }
