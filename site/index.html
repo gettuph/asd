@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.59</title>
+  <title>Aviation Situation Dashboard v1.60</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -497,7 +497,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.59&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.60&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -508,7 +508,7 @@
         <button class="icon-btn" id="lookupBtn" aria-label="Look up an airport's METAR and TAF" title="Airport lookup" style="opacity:0.55">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
         </button>
-        <button class="icon-btn" id="briefBtn" aria-label="Open KTOL briefing view" title="Briefing view — 1G0 AWOS, KTOL TAF, prog &amp; radar" style="opacity:0.55">
+        <button class="icon-btn" id="briefBtn" aria-label="Open Briefing View" title="Briefing view — 1G0 AWOS, KTOL TAF, prog &amp; radar" style="opacity:0.55">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></svg>
         </button>
         <button class="icon-btn" id="fullscreenBtn" aria-label="Enter fullscreen" title="Fullscreen — for class use" style="opacity:0.55">
@@ -2726,7 +2726,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.59";
+    const CURRENT_VERSION = "v1.60";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -3533,10 +3533,10 @@
   </script>
 
   <!-- Briefing view (full screen) -->
-  <div class="brief" id="briefModal" role="dialog" aria-modal="true" aria-label="KTOL briefing view">
+  <div class="brief" id="briefModal" role="dialog" aria-modal="true" aria-label="Briefing View">
     <div style="background:var(--caution-border);color:#1a2332;text-align:center;padding:8px 14px;font-size:14px;font-weight:600;line-height:1.4;flex-shrink:0">⚠️ This information is for situational awareness only. It must not be used for official flight planning. Always obtain a proper weather briefing through approved sources.</div>
     <div class="brief-head">
-      <h2>KTOL <span class="sub" id="briefSub">Toledo Express — briefing view</span></h2>
+      <h2>Briefing View</h2>
       <div style="display:flex;align-items:center;gap:8px">
         <span id="briefClock" style="font-family:var(--mono);font-size:14px;color:var(--text-muted)"></span>
         <button class="icon-btn" onclick="closeBriefModal()" aria-label="Close briefing view" style="font-size:22px;line-height:1;padding:4px 10px">&times;</button>

@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.59** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.60** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -176,6 +176,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`.
 ## 9. Briefing view (full-screen modal)
 
 - Opened by the dimmed grid icon to the left of the fullscreen button. Closes with ×, Escape, or the icon.
+- Title: "Briefing View" (v1.60; no airport names — each pane names its airport).
 - Top warning, verbatim: "⚠️ This information is for situational awareness only. It must not be used for official flight planning. Always obtain a proper weather briefing through approved sources."
 - **Who it's for (owner, v1.59):** computers and the classroom's large widescreen TVs (16:9: 1920×1080, 2560×1440, 4K). The iPad and phone layouts below still exist but aren't needed and aren't maintained; don't spend effort on them.
 - **Content:**
