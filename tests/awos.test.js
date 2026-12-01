@@ -292,3 +292,19 @@ test('briefing view 1G0 pane: badge + label + METAR-style line + decoded fields;
   x.setAwosState({});
   assert.match(ctx.briefAwosHtml().body, /Loading 1G0 AWOS…/);
 });
+
+// v1.61: ATIS Relay sometimes writes sky covers as METAR abbreviations, with the height first
+test('sky abbreviations SCT/BKN/OVC/FEW, and a cloud height right after the visibility', () => {
+  const real = 'Altimeter unverified. METAR unavailable. WOOD COUNTY AIRPORT AWOS, 2319 Z, weather, wind, 130 at 4, visibility 10, 11 thousand, SCT, temperature 5,, dew point 2, altimeter 3020.';
+  const m = P(real, Date.parse('2026-12-01T23:19:00Z'));
+  assert.equal(m.rawOb, '1G0 012319Z AUTO 13004KT 10SM SCT110 05/02 A3020');
+  assert.equal(ctx.skyDesc(m.clouds), 'Scattered at 11000 ft');
+  const s = t => P(`wind calm visibility 10 ${t} temperature 5 dew point 2 altimeter 3020`);
+  assert.match(s('4100 BKN').rawOb, / BKN041 /);
+  assert.match(s('ceiling 800 OVC').rawOb, / OVC008 /);
+  assert.match(s('FEW 2500 BKN 4000').rawOb, / FEW025 BKN040 /);
+  assert.match(s('sct 3000 ovc 6000').rawOb, / SCT030 OVC060 /);
+  assert.equal(s('BKN'), null, 'cover with no height still fails');
+  assert.match(P('wind calm visibility 1 1/2 800 OVC temperature 5 dew point 2 altimeter 3020').rawOb, / 1 1\/2SM OVC008 /);
+  assert.equal(P('wind calm visibility 1 5 clear below 12000 temperature 5 dew point 2 altimeter 3020'), null, 'a stray number after the visibility still fails');
+});

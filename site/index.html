@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.60</title>
+  <title>Aviation Situation Dashboard v1.61</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -497,7 +497,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.60&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.61&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1410,7 +1410,7 @@
       }
       return v;
     }
-    const AWOS_COVER = { few: "FEW", scattered: "SCT", broken: "BKN", overcast: "OVC" };
+    const AWOS_COVER = { few: "FEW", scattered: "SCT", broken: "BKN", overcast: "OVC", sct: "SCT", bkn: "BKN", ovc: "OVC" };   // abbreviations: v1.61 (ATIS Relay sometimes writes "11 thousand, SCT")
     // Transcript -> METAR-like object for the card, or null unless wind, visibility, sky, temperature,
     // dew point and altimeter all read cleanly ("missing" counts as a clean read of a missing sensor).
     function parseAwos(text, validAtMs) {
@@ -1428,7 +1428,7 @@
         if (dir < 10 || dir > 360 || dir % 10 || spd === 0) return null;
         return { dir, spd, gst, v };
       });
-      const visRe = /(?<!vertical )\bvisibility (?:(missing)|(less than) (\d{1,2}\/\d{1,2})|(?:(more than|greater than) )?(\d{1,2} \d{1,2}\/\d{1,2}|\d{1,2}\/\d{1,2}|\d{1,2}\.\d{1,2}|\d{1,2}))(?= )(?! \d)/g;
+      const visRe = /(?<!vertical )\bvisibility (?:(missing)|(less than) (\d{1,2}\/\d{1,2})|(?:(more than|greater than) )?(\d{1,2} \d{1,2}\/\d{1,2}|\d{1,2}\/\d{1,2}|\d{1,2}\.\d{1,2}|\d{1,2}))(?= )(?! \d{1,2}\/\d)/g;   // a cloud height may follow ("visibility 10, 11 thousand, SCT"; v1.61)
       const vis = awosField(s, visRe, mm => {
         if (mm[1]) return { missing: true };
         if (mm[2]) { const v = awosFrac(mm[3]); return v && v <= 0.5 ? { v, less: true, txt: mm[3] } : null; }
@@ -2726,7 +2726,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.60";
+    const CURRENT_VERSION = "v1.61";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
