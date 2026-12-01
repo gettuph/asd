@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.55</title>
+  <title>Aviation Situation Dashboard v1.56</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -292,6 +292,7 @@
     /* 1G0 AWOS card (v1.52) */
     .awos-text { white-space:pre-wrap; }
     .awos-warn { margin:0 0 6px; }
+    .awos-station { margin:0 0 2px; }
     .awos-play { margin-bottom:6px; }
     .awos-play .atis-refresh { font-family:var(--sans); background:var(--surface); }
     .awos-label { font-size:11px; color:var(--text-muted); margin:-4px 0 4px; }
@@ -480,7 +481,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.55&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.56&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1678,8 +1679,23 @@
         else if (m.wdir === "VRB") html += `<div style="background:color-mix(in srgb, var(--border) 30%, transparent);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--text-muted)">Variable at ${m.wspd} kt${m.wgst ? ", gusting " + m.wgst + " kt" : ""} — crosswind component indeterminate</div>`;
         html += `</div></details>`;
       }
+      // Station line (v1.56): an inference from the newest report, not a status from the station
+      const st = awosStationLine();
+      if (st) html += `<p class="${st.warn ? "atis-warn" : "atis-msg"} awos-station">${esc(st.text)}</p>`;
       html += `</div></div>`;
       return html;
+    }
+    // "Station: last report 2228Z (6 min ago)"; after AWOS_STALE_MIN with no new report, "may be offline".
+    // ATIS Relay has no station-status field (BACKLOG: 1G0 station status), so this only reads report times.
+    function awosStationLine(now = Date.now()) {
+      const g = awosShown();
+      if (g && g.ms) {
+        const mins = Math.floor((now - g.ms) / 60000);
+        if (mins >= AWOS_STALE_MIN) return { warn: true, text: `Station: no report in over ${AWOS_STALE_MIN} minutes — the station may be offline` };
+        return { warn: false, text: `Station: last report ${fmtZulu(g.ms)} (${mins < 1 ? "just now" : `${mins} min ago`})` };
+      }
+      if (awosLatest) return { warn: false, text: "Station: no recent report" };
+      return null;   // still loading, or the relay failed (that message is already on the card)
     }
 
     // ========== RENDER ==========
@@ -2684,7 +2700,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.55";
+    const CURRENT_VERSION = "v1.56";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());

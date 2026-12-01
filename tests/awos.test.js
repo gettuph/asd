@@ -237,3 +237,28 @@ test('awosSplitTranscript: leading ATIS Relay warnings come out; station name be
   // parsing still reads the full transcript
   assert.ok(P('Altimeter unverified. METAR unavailable. WOOD AWOS, 2140 Z, wind 130 at 3, visibility 10, clear below 12. Temperature 6, dew point 2, altimeter 3019.'));
 });
+
+// v1.56: station line at the bottom of the card (inferred from report times; cutoff 75 min)
+test('station line: last report time and age; "may be offline" at 75 min; no recent report; nothing while loading', () => {
+  const at = minsAgo => reply({ transcript_valid_at: new Date(Date.now() - minsAgo * 60000).toISOString() });
+  x.setAwosState({ latest: at(6.5), good: at(6.5) });
+  let html = renderAwosCard(APT());
+  assert.match(html, /<p class="atis-msg awos-station">Station: last report \d{4}Z \(6 min ago\)<\/p><\/div><\/div>$/, 'last line of the card');
+  assert.match(ctx.awosStationLine().text, /\(6 min ago\)$/);
+  x.setAwosState({ latest: at(0), good: at(0) });
+  assert.match(ctx.awosStationLine().text, /\(just now\)$/);
+  x.setAwosState({ latest: at(74.5), good: at(74.5) });
+  assert.equal(ctx.awosStationLine().warn, false);
+  x.setAwosState({ latest: { icao: '1G0', transcript: null, call_status: 'na' }, good: at(75) });
+  const off = ctx.awosStationLine();
+  assert.equal(off.warn, true);
+  assert.equal(off.text, 'Station: no report in over 75 minutes — the station may be offline');
+  assert.match(renderAwosCard(APT()), /<p class="atis-warn awos-station">Station: no report in over 75 minutes — the station may be offline<\/p>/);
+  x.setAwosState({ latest: { icao: '1G0', transcript: null, call_status: 'na' } });
+  assert.equal(ctx.awosStationLine().text, 'Station: no recent report');
+  x.setAwosState({});
+  assert.equal(ctx.awosStationLine(), null);
+  assert.ok(!/awos-station/.test(renderAwosCard(APT())));
+  x.setAwosState({ err: 'network error' });
+  assert.equal(ctx.awosStationLine(), null);
+});

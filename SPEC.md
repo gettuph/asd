@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.55** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.56** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -106,6 +106,7 @@ Wood County's AWOS-3PT (120.725) isn't long-line disseminated. The owner's recei
 4. **Notice bar:** "⚠️ Unofficial. Not for operational use. Confirm on frequency." (ATIS Relay's notice, word for word). A different `notice` or any unknown text field from ATIS Relay is shown below it.
 5. **Footer:** "Data: ATIS Relay" (linked) · "Status: <call_status>" (and "Marked official by ATIS Relay" if `official` is ever true). The **Play AWOS Recording** button (top left inside the transcript frame) plays the report's recording through the function (one hidden `<audio id="awosAudio">` outside the cards, so the 2-minute re-render doesn't stop it); it reads "Loading recording…", "Pause recording", or "Recording unavailable — try again" while in use. Nothing plays without a click.
 6. **Runway winds:** 10/28 (4,199 ft) and 18/36 (2,628 ft) from the FAA footprints, as on other cards.
+7. **Station line** (v1.56, last line of the card; `awosStationLine`): "Station: last report 2238Z (8 min ago)" ("just now" under a minute). With no new report for 75 minutes (`AWOS_STALE_MIN`, the same cutoff as the stale warning) it turns red: "Station: no report in over 75 minutes — the station may be offline". After a reply with no transcript and no kept report: "Station: no recent report". Not shown while loading or when the relay failed with nothing cached (that message is already on the card). It is inferred from report times only: ATIS Relay has no station-status field, a phone request from the website also makes a report, and the station's upload timing isn't documented (see BACKLOG: 1G0 station status).
 
 - **Last good report:** a reply with no transcript (ATIS Relay returns one only for the past hour) keeps the last report on the card; after 24 h it is dropped. Failed fetch: "Couldn't refresh 1G0 AWOS (reason). Showing the report received HHMMZ."; nothing yet: "Loading 1G0 AWOS…" or "1G0 AWOS unavailable right now (reason)."; no report: "No 1G0 AWOS report from the last hour."
 - **Stale:** at 75 minutes (same as METARs) the card says "This AWOS report is more than 75 minutes old and may be out of date." and the stale banner lists "1G0 AWOS ≥ 75 min old".
