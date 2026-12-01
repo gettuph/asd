@@ -141,7 +141,10 @@ test('card: transcript as received, labelled METAR-style line, decoded grid, not
   const d = reply();
   x.setAwosState({ latest: d, good: d });
   const html = renderAwosCard(APT());
-  assert.ok(html.includes('Altimeter unverified. METAR unavailable. WOOD COUNTY AIRPORT AWOS'), 'ATIS Relay warnings kept in the transcript');
+  // v1.53: ATIS Relay's warnings sit on their own line above the transcript (never dropped); station name reads 1G0 AWOS
+  assert.match(html, /<div class="awos-top"><span class="atis-warn">Altimeter unverified\. METAR unavailable\.<\/span><button[^>]*data-awos-play="56349"[^>]*>Play recording<\/button><\/div>\s*<div class="raw-metar awos-text">1G0 AWOS, 2057 Z, weather, wind 150 at 5/);
+  assert.ok(!html.includes('WOOD COUNTY AIRPORT'));
+  assert.ok(html.indexOf('data-awos-play') < html.indexOf('awos-text'), 'Play recording sits above the transcript');
   assert.ok(html.includes('Transcribed from AWOS — may contain errors'));
   assert.match(html, /1G0 \d{6}Z AUTO 15005KT 10SM CLR 06\/01 A3020/, 'report time comes from ATIS Relay\'s valid time');
   assert.ok(html.includes('150° magnetic at 5 kt'));
@@ -152,7 +155,6 @@ test('card: transcript as received, labelled METAR-style line, decoded grid, not
   assert.ok(html.includes('⚠️ Unofficial. Not for operational use. Confirm on frequency.'));
   assert.match(html, /Data: <a href="https:\/\/atisrelay\.com"/);
   assert.match(html, /Status: ready/);
-  assert.match(html, /data-awos-play="56349"[^>]*>Play recording</);
   assert.match(html, /data-key="rwy-1G0"/);
   assert.match(html, /Wind 150° magnetic at 5 kt/, 'sketch label shows the broadcast wind');
   assert.ok(!/TAF/.test(html), 'no TAF');
@@ -182,7 +184,8 @@ test('card: keeps the last report when the newest reply has none; Play hidden on
   const good = reply({ transcript_valid_at: new Date(Date.now() - 80 * 60000).toISOString() });
   x.setAwosState({ latest: { icao: '1G0', transcript: null, transcript_id: null, call_status: 'na', has_audio: false }, good });
   const html = renderAwosCard(APT());
-  assert.ok(html.includes('WOOD COUNTY AIRPORT AWOS'));
+  assert.ok(html.includes('1G0 AWOS, 2057 Z'));
+  assert.match(html, /Altimeter unverified\. METAR unavailable\./, 'warnings still shown without the Play button');
   assert.match(html, /more than 75 minutes old/);
   assert.ok(awosIsStale());
   assert.ok(!/data-awos-play/.test(html));
@@ -213,4 +216,19 @@ test('1G0 runway table and FAA footprints: 10/28 and 18/36', () => {
   const geo = ctx.parseFaaRunways(fx['1G0'].features, apt.lat, apt.lon);
   assert.equal(geo.length, 2);
   assert.ok(Math.abs(geo[0].hdg - 91) <= 2 || Math.abs(geo[0].hdg - 271) <= 2, `10/28 heading ${geo[0].hdg}`);
+});
+
+test('awosSplitTranscript: leading ATIS Relay warnings come out; station name becomes 1G0; the rest is untouched', () => {
+  const t = ctx.awosSplitTranscript;
+  const a = t('Altimeter unverified. METAR unavailable. WOOD COUNTY AIRPORT AWOS, 2057 Z, weather, wind 150 at 5.');
+  assert.equal(a.warnings.join(' '), 'Altimeter unverified. METAR unavailable.');
+  assert.equal(a.body, '1G0 AWOS, 2057 Z, weather, wind 150 at 5.');
+  assert.equal(t('Altimeter unverified. METAR unavailable. WOOD AWOS, 2140 Z, wind 130 at 3').body, '1G0 AWOS, 2140 Z, wind 130 at 3');
+  assert.equal(t('WOOD COUNTY REGIONAL AWOS 2200 Z').body, '1G0 AWOS 2200 Z');
+  assert.equal(t('Wood County airport automated weather observation 0041 Z').body, '1G0 automated weather observation 0041 Z');
+  const none = t('wind 150 at 5, visibility missing');
+  assert.equal(none.warnings.length, 0); assert.equal(none.body, 'wind 150 at 5, visibility missing');
+  assert.equal(t('Station audio unavailable. WOOD AWOS, 2140 Z').warnings[0], 'Station audio unavailable.', 'other leading ATIS Relay warnings move out too');
+  // parsing still reads the full transcript
+  assert.ok(P('Altimeter unverified. METAR unavailable. WOOD AWOS, 2140 Z, wind 130 at 3, visibility 10, clear below 12. Temperature 6, dew point 2, altimeter 3019.'));
 });

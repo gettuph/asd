@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.52</title>
+  <title>Aviation Situation Dashboard v1.53</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -291,6 +291,7 @@
     .atis-foot a { color:inherit; }
     /* 1G0 AWOS card (v1.52) */
     .awos-text { white-space:pre-wrap; }
+    .awos-top { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px; }
     .awos-label { font-size:11px; color:var(--text-muted); margin:-4px 0 4px; }
 
 
@@ -477,7 +478,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.52&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.53&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -854,8 +855,9 @@
           const half = SK.r * Math.max(0.45, (r.len || maxLen) / maxLen);
           const a = skPt(r.le_hdg, half), b = skPt(r.he_hdg, half);
           segs.push({ a, b, w: 9, names: [r.le, r.he] });
-          ends.push({ name: r.le, hdg: r.he_hdg, out: r.le_hdg, p: a, rwy: segs.length - 1 });
-          ends.push({ name: r.he, hdg: r.le_hdg, out: r.he_hdg, p: b, rwy: segs.length - 1 });
+          // a lies toward le_hdg, so it is the threshold of the opposite end (he), and vice versa (fixed v1.53)
+          ends.push({ name: r.he, hdg: r.he_hdg, out: r.le_hdg, p: a, rwy: segs.length - 1 });
+          ends.push({ name: r.le, hdg: r.le_hdg, out: r.he_hdg, p: b, rwy: segs.length - 1 });
         }
       }
       // Group ends that are parallel (within 12°) and close together (within 110 units) -> one label
@@ -1594,6 +1596,20 @@
       const b = e.target && e.target.closest && e.target.closest("[data-awos-play]");
       if (b) { e.preventDefault(); toggleAwosAudio(b.dataset.awosPlay); }
     });
+    // How the transcript is shown (owner, v1.53): ATIS Relay's leading warnings ("Altimeter unverified.
+    // METAR unavailable.") are taken out and shown on their own line above it, never dropped, and the
+    // spoken station name ("WOOD COUNTY AIRPORT AWOS", "WOOD AWOS") reads "1G0 AWOS". Parsing still uses
+    // the full transcript as received.
+    function awosSplitTranscript(text) {
+      let body = String(text || "").trim();
+      const warnings = [];
+      for (let mm; (mm = /^([A-Za-z][A-Za-z ]{0,60}?\b(?:unverified|unavailable))\.\s*/i.exec(body)); ) {
+        warnings.push(mm[1].trim() + ".");
+        body = body.slice(mm[0].length);
+      }
+      body = body.replace(/\bWOOD(?:\s+COUNTY)?(?:\s+(?:REGIONAL|RGNL))?(?:\s+AIRPORT)?(?=\s+(?:AWOS|AUTOMATED\s+WEATHER)\b)/i, "1G0");
+      return { warnings, body };
+    }
     function renderAwosCard(apt) {
       const g = awosShown();
       const d = g ? g.data : null, m = g ? g.m : null;
@@ -1623,7 +1639,13 @@
       } else {
         if (awosErr) html += `<p class="atis-warn">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
         if (stale) html += `<p class="atis-warn">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</p>`;
-        html += `<div class="raw-metar awos-text">${esc(d.transcript.trim())}</div>`;
+        // Top row: ATIS Relay's warnings (left) and the Play recording button (right), just above the transcript
+        const tx = awosSplitTranscript(d.transcript);
+        const canPlay = d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
+        if (tx.warnings.length || canPlay) {
+          html += `<div class="awos-top"><span class="atis-warn">${esc(tx.warnings.join(" "))}</span>${canPlay ? awosPlayHtml(d.transcript_id) : ""}</div>`;
+        }
+        html += `<div class="raw-metar awos-text">${esc(tx.body)}</div>`;
         if (m) {
           const da = fmtDA(m.temp, m.altim, m.elev);
           html += `<div class="awos-label">${esc(AWOS_LABEL)} · wind direction magnetic</div>
@@ -1643,8 +1665,7 @@
       }
       const status = latest && latest.call_status ? latest.call_status : d && d.call_status;
       const official = shownData && shownData.official === true;
-      const canPlay = d && d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
-      html += `<div class="atis-foot" style="margin-bottom:8px"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${status ? ` · Status: ${esc(status)}` : ""}${official ? " · Marked official by ATIS Relay" : ""}</span>${canPlay ? awosPlayHtml(d.transcript_id) : ""}</div>`;
+      html += `<div class="atis-foot" style="margin-bottom:8px"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${status ? ` · Status: ${esc(status)}` : ""}${official ? " · Marked official by ATIS Relay" : ""}</span></div>`;
       // Runway winds: the sketch is drawn on true north, so the magnetic wind is converted for it
       const rwys = RUNWAYS[apt.icao];
       if (m && !m.windMissing && (rwys || runwayGeo[apt.icao])) {
@@ -2662,7 +2683,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.52";
+    const CURRENT_VERSION = "v1.53";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());

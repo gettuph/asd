@@ -200,3 +200,29 @@ test('runwaySketchSvg with footprints: labels every group, marks the source, fal
   assert.match(fallback, /Runway headings \(FAA footprints unavailable\)/);
   assert.equal((fallback.match(/<line class="sk-rwy/g) || []).length, 2);
 });
+
+// v1.53: the heading-table fallback labelled each end with the opposite runway number
+test('sketchModel: every end is labelled with its own runway, in both the footprint and heading-table drawings (all airports)', () => {
+  const desig = n => Number(/^(\d+)/.exec(n)[1]) * 10 % 360;
+  const off = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+  for (const apt of AIRPORTS) {
+    const geo = parseFaaRunways(fx[apt.icao].features, apt.lat, apt.lon);
+    for (const [kind, model] of [['footprints', sketchModel(RUNWAYS[apt.icao] || [], geo)], ['headings', sketchModel(RUNWAYS[apt.icao] || [], null)]]) {
+      for (const e of model.ends) {
+        assert.ok(off(desig(e.name), e.hdg) <= 15, `${apt.icao} ${kind}: ${e.name} carries heading ${e.hdg}`);
+        assert.ok(off(e.out, e.hdg + 180) <= 1, `${apt.icao} ${kind}: ${e.name} drawn at the wrong end`);
+        // the label sits at the threshold: the end is on the side of the runway the aircraft starts from
+        const seg = model.segs[e.rwy], mid = { x: (seg.a.x + seg.b.x) / 2, y: (seg.a.y + seg.b.y) / 2 };
+        const bearing = (Math.atan2(e.p.x - mid.x, -(e.p.y - mid.y)) * 180 / Math.PI + 360) % 360;
+        assert.ok(off(bearing, e.hdg + 180) <= 20, `${apt.icao} ${kind}: ${e.name} threshold position`);
+      }
+    }
+  }
+});
+
+test('runwaySketchSvg heading-table fallback: 1G0 wind 143° true favours runway 18 at the north end', () => {
+  const svg = runwaySketchSvg(RUNWAYS['1G0'], { wdir: 143, wspd: 5 }, null);
+  assert.match(svg, /class="sk-pill-text">18</);
+  const y = n => Number(new RegExp(`y="([\\d.]+)"[^>]*>${n}<`).exec(svg)[1]);
+  assert.ok(y('18') < y('36'), '18 is drawn at the north end');
+});

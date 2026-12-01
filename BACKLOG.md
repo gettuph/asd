@@ -10,7 +10,7 @@ Items the owner has said yes to that aren't built yet. Move an item here when it
 
 ## Needs a decision
 
-- **Runway sketch fallback shows the opposite runway numbers (found 2026-12-01 while building v1.52; not fixed).** When the FAA footprints can't be loaded and nothing is cached, `sketchModel` draws from the `RUNWAYS` heading table and labels each end with the wrong designator: the end drawn in the direction of `le_hdg` is labelled `le` (e.g. "18" at the south end of 18/36) but carries the components for `he_hdg`, so the numbers are swapped while the headwind/crosswind values and the pill position are right for that physical end. Example, 1G0 with wind 143° true at 5 kt: the north end (the runway 18 threshold) shows "36 · Headwind 4 kt" with the pill, and the south end shows "18 · Tailwind 4 kt". The normal path (FAA footprints, caption "FAA runway footprints") is correct. Proposed fix: swap the names in the fallback (`name: r.he` at `a`, `name: r.le` at `b`) and add a test that compares fallback labels with the footprint labels for every airport. Would ship as the next version.
+Nothing right now.
 
 ## Fixes and cleanup
 
