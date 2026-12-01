@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.53</title>
+  <title>Aviation Situation Dashboard v1.54</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -478,7 +478,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.53&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.54&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1637,15 +1637,7 @@
         else if (!awosLatest) html += `<p class="atis-msg">Loading 1G0 AWOS…</p>`;
         else html += `<p class="atis-msg">No 1G0 AWOS report from the last hour.</p>`;
       } else {
-        if (awosErr) html += `<p class="atis-warn">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
-        if (stale) html += `<p class="atis-warn">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</p>`;
-        // Top row: ATIS Relay's warnings (left) and the Play recording button (right), just above the transcript
-        const tx = awosSplitTranscript(d.transcript);
-        const canPlay = d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
-        if (tx.warnings.length || canPlay) {
-          html += `<div class="awos-top"><span class="atis-warn">${esc(tx.warnings.join(" "))}</span>${canPlay ? awosPlayHtml(d.transcript_id) : ""}</div>`;
-        }
-        html += `<div class="raw-metar awos-text">${esc(tx.body)}</div>`;
+        // v1.54: the METAR-style line and decoded fields at the top, like the METAR cards (owner)
         if (m) {
           const da = fmtDA(m.temp, m.altim, m.elev);
           html += `<div class="awos-label">${esc(AWOS_LABEL)} · wind direction magnetic</div>
@@ -1653,9 +1645,17 @@
             wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
             sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: m.altim != null ? fmtAlt(m.altim) : "Altimeter missing",
             temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da });
-        } else {
-          html += `<p class="atis-msg" style="margin-bottom:10px">Not every field could be read from this transcript, so it is shown as received only.</p>`;
         }
+        if (awosErr) html += `<p class="atis-warn">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
+        if (stale) html += `<p class="atis-warn">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</p>`;
+        // ATIS Relay's warnings (left) and the Play recording button (right), just above the transcript
+        const tx = awosSplitTranscript(d.transcript);
+        const canPlay = d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
+        if (tx.warnings.length || canPlay) {
+          html += `<div class="awos-top"><span class="atis-warn">${esc(tx.warnings.join(" "))}</span>${canPlay ? awosPlayHtml(d.transcript_id) : ""}</div>`;
+        }
+        html += `<div class="raw-metar awos-text">${esc(tx.body)}</div>`;
+        if (!m) html += `<p class="atis-msg" style="margin-bottom:10px">Not every field could be read from this transcript, so it is shown as received only.</p>`;
       }
       html += `<div class="atis-notice" style="margin-bottom:8px">⚠️ ${esc(ATIS_NOTICE)}</div>`;
       const shownData = d || latest;
@@ -2683,7 +2683,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.53";
+    const CURRENT_VERSION = "v1.54";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
