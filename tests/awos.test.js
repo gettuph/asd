@@ -153,7 +153,7 @@ test('card: transcript as received, labelled METAR-style line, decoded grid, not
   assert.ok(!html.includes('wind direction magnetic'), 'removed from the label in v1.55');
   // v1.57: notice and 'Data: ATIS Relay · Status' sit inside the transcript frame, under the transcript
   const frame = html.slice(html.indexOf('awos-frame'), html.indexOf('</div><details'));
-  assert.match(frame, /<div class="awos-text">[^<]*<\/div><div class="atis-notice awos-notice">⚠️ Unofficial\. Not for operational use\. Confirm on frequency\.<\/div><div class="atis-foot awos-foot"><span>Data: <a href="https:\/\/atisrelay\.com"[^>]*>ATIS Relay<\/a> · Status: ready<\/span><\/div>$/);
+  assert.match(frame, /<div class="awos-text">[^<]*<\/div><div class="atis-notice awos-notice">⚠️ Unofficial\. Not for operational use\. Confirm on frequency\.<\/div><div class="atis-foot awos-foot"><span>Data: <a href="https:\/\/atisrelay\.com"[^>]*>ATIS Relay<\/a> · Station: last report \d{4}Z <span class="awos-pip pip-green"[^>]*><\/span><\/span><\/div>$/);
   assert.equal((html.match(/Unofficial\. Not for operational use/g) || []).length, 1, 'notice shown once');
   assert.match(html, /1G0 \d{6}Z AUTO 15005KT 10SM CLR 06\/01 A3020/, 'report time comes from ATIS Relay\'s valid time');
   assert.ok(html.includes('150° magnetic at 5 kt'));
@@ -163,7 +163,7 @@ test('card: transcript as received, labelled METAR-style line, decoded grid, not
   assert.match(html, /cat-badge cat-VFR/);
   assert.ok(html.includes('⚠️ Unofficial. Not for operational use. Confirm on frequency.'));
   assert.match(html, /Data: <a href="https:\/\/atisrelay\.com"/);
-  assert.match(html, /Status: ready/);
+  assert.ok(!/Status: ready/.test(html), 'v1.58: the normal "ready" status is not shown');
   assert.match(html, /data-key="rwy-1G0"/);
   assert.match(html, /Wind 150° magnetic at 5 kt/, 'sketch label shows the broadcast wind');
   assert.ok(!/TAF/.test(html), 'no TAF');
@@ -242,27 +242,26 @@ test('awosSplitTranscript: leading ATIS Relay warnings come out; station name be
   assert.ok(P('Altimeter unverified. METAR unavailable. WOOD AWOS, 2140 Z, wind 130 at 3, visibility 10, clear below 12. Temperature 6, dew point 2, altimeter 3019.'));
 });
 
-// v1.56: station line at the bottom of the card (inferred from report times; cutoff 75 min)
-test('station line: last report time and age; "may be offline" at 75 min; no recent report; nothing while loading', () => {
+// v1.56 station line; v1.58: in the attribution line, with a pip instead of "(N min ago)"; "ready" not shown
+test('station line: green 0–30 min, yellow 31–74, red 75+ with "may be offline"; no recent report; nothing while loading', () => {
   const at = minsAgo => reply({ transcript_valid_at: new Date(Date.now() - minsAgo * 60000).toISOString() });
+  const lvl = m => { x.setAwosState({ latest: at(m), good: at(m) }); return ctx.awosStationLine().level; };
+  assert.equal(lvl(0), 'green'); assert.equal(lvl(30.5), 'green'); assert.equal(lvl(31.5), 'yellow');
+  assert.equal(lvl(74.5), 'yellow'); assert.equal(lvl(75.5), 'red');
   x.setAwosState({ latest: at(6.5), good: at(6.5) });
-  let html = renderAwosCard(APT());
-  assert.match(html, /<p class="atis-msg awos-station">Station: last report \d{4}Z \(6 min ago\)<\/p><\/div><\/div>$/, 'last line of the card');
-  assert.match(ctx.awosStationLine().text, /\(6 min ago\)$/);
-  x.setAwosState({ latest: at(0), good: at(0) });
-  assert.match(ctx.awosStationLine().text, /\(just now\)$/);
-  x.setAwosState({ latest: at(74.5), good: at(74.5) });
-  assert.equal(ctx.awosStationLine().warn, false);
-  x.setAwosState({ latest: { icao: '1G0', transcript: null, call_status: 'na' }, good: at(75.5) });   // clear of the boundary: report times are rounded to the second
-  const off = ctx.awosStationLine();
-  assert.equal(off.warn, true);
-  assert.equal(off.text, 'Station: no report in over 75 minutes — the station may be offline');
-  assert.match(renderAwosCard(APT()), /<p class="atis-warn awos-station">Station: no report in over 75 minutes — the station may be offline<\/p>/);
+  const html = renderAwosCard(APT());
+  assert.match(html, /<div class="atis-foot awos-foot"><span>Data: <a href="https:\/\/atisrelay\.com"[^>]*>ATIS Relay<\/a> · Station: last report \d{4}Z <span class="awos-pip pip-green" role="img" aria-label="6 min ago" title="6 min ago"><\/span><\/span><\/div><\/div>/, 'inside the frame, replacing the status');
+  assert.ok(!/Status: ready/.test(html), '"ready" is not shown');
+  assert.ok(!/min ago\)/.test(html), 'no "(N min ago)" text');
+  assert.ok(!/may be offline/.test(html));
+  x.setAwosState({ latest: { icao: '1G0', transcript: null, call_status: 'na' }, good: at(75.5) });   // clear of the boundary: report times round to the second
+  const off = renderAwosCard(APT());
+  assert.match(off, /Station: last report \d{4}Z <span class="awos-pip pip-red"[^>]*><\/span> <span class="awos-offline">— may be offline<\/span> · Status: na/);
   x.setAwosState({ latest: { icao: '1G0', transcript: null, call_status: 'na' } });
-  assert.equal(ctx.awosStationLine().text, 'Station: no recent report');
+  assert.match(renderAwosCard(APT()), /Station: no recent report <span class="awos-pip pip-red"[^>]*><\/span> · Status: na/);
   x.setAwosState({});
   assert.equal(ctx.awosStationLine(), null);
-  assert.ok(!/awos-station/.test(renderAwosCard(APT())));
+  assert.ok(!/Station:/.test(renderAwosCard(APT())));
   x.setAwosState({ err: 'network error' });
   assert.equal(ctx.awosStationLine(), null);
 });
@@ -272,7 +271,7 @@ test('card with no report: the notice and attribution still show, on their own',
   const html = renderAwosCard(APT());
   assert.ok(!/awos-frame/.test(html));
   assert.match(html, /No 1G0 AWOS report from the last hour\.<\/p><div class="atis-notice awos-notice">⚠️ Unofficial\. Not for operational use\. Confirm on frequency\.<\/div>/);
-  assert.match(html, /Data: <a href="https:\/\/atisrelay\.com"[^>]*>ATIS Relay<\/a> · Status: na/);
+  assert.match(html, /Data: <a href="https:\/\/atisrelay\.com"[^>]*>ATIS Relay<\/a> · Station: no recent report <span class="awos-pip pip-red"[^>]*><\/span> · Status: na/);
   x.setAwosState({});
   assert.match(renderAwosCard(APT()), /Loading 1G0 AWOS…<\/p><div class="atis-notice awos-notice">/);
 });

@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.57</title>
+  <title>Aviation Situation Dashboard v1.58</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -292,7 +292,11 @@
     /* 1G0 AWOS card (v1.52) */
     .awos-text { white-space:pre-wrap; }
     .awos-warn { margin:0 0 6px; }
-    .awos-station { margin:0 0 2px; }
+    .awos-pip { display:inline-block; width:9px; height:9px; border-radius:50%; vertical-align:middle; margin:0 1px 1px; }
+    .awos-pip.pip-green { background:var(--vfr); }
+    .awos-pip.pip-yellow { background:var(--caution-border); }
+    .awos-pip.pip-red { background:var(--ifr); }
+    .awos-offline { color:var(--ifr); font-weight:600; }
     .awos-notice { margin-bottom:8px; }
     .awos-foot { margin-bottom:8px; }
     .awos-frame .awos-notice, .awos-frame .awos-foot, .awos-frame .atis-warn { font-family:var(--sans); }
@@ -486,7 +490,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.57&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.58&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1650,7 +1654,10 @@
       }
       const status = latest && latest.call_status ? latest.call_status : d && d.call_status;
       const official = shownData && shownData.official === true;
-      relay += `<div class="atis-foot awos-foot"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${status ? ` · Status: ${esc(status)}` : ""}${official ? " · Marked official by ATIS Relay" : ""}</span></div>`;
+      // v1.58: the normal "ready" status isn't shown; any other status (e.g. "na") still is (ATIS Relay terms:
+      // don't suppress signs that data is unavailable). The station line takes its place.
+      const st = awosStationLine();
+      relay += `<div class="atis-foot awos-foot"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${st ? ` · ${awosStationHtml(st)}` : ""}${status && status !== "ready" ? ` · Status: ${esc(status)}` : ""}${official ? " · Marked official by ATIS Relay" : ""}</span></div>`;
       if (!g) {
         if (awosErr) html += `<p class="atis-warn">1G0 AWOS unavailable right now (${esc(awosErr)}).</p>`;
         else if (!awosLatest) html += `<p class="atis-msg">Loading 1G0 AWOS…</p>`;
@@ -1687,23 +1694,27 @@
         else if (m.wdir === "VRB") html += `<div style="background:color-mix(in srgb, var(--border) 30%, transparent);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--text-muted)">Variable at ${m.wspd} kt${m.wgst ? ", gusting " + m.wgst + " kt" : ""} — crosswind component indeterminate</div>`;
         html += `</div></details>`;
       }
-      // Station line (v1.56): an inference from the newest report, not a status from the station
-      const st = awosStationLine();
-      if (st) html += `<p class="${st.warn ? "atis-warn" : "atis-msg"} awos-station">${esc(st.text)}</p>`;
       html += `</div></div>`;
       return html;
     }
-    // "Station: last report 2228Z (6 min ago)"; after AWOS_STALE_MIN with no new report, "may be offline".
-    // ATIS Relay has no station-status field (BACKLOG: 1G0 station status), so this only reads report times.
+    // Station line (v1.56; pip v1.58): "Station: last report 2245Z" and a coloured pip for the report's age:
+    // green 0–30 min, yellow 31–74, red 75+ (then "— may be offline"). An inference from report times only:
+    // ATIS Relay has no station-status field (BACKLOG: 1G0 station status).
     function awosStationLine(now = Date.now()) {
       const g = awosShown();
       if (g && g.ms) {
-        const mins = Math.floor((now - g.ms) / 60000);
-        if (mins >= AWOS_STALE_MIN) return { warn: true, text: `Station: no report in over ${AWOS_STALE_MIN} minutes — the station may be offline` };
-        return { warn: false, text: `Station: last report ${fmtZulu(g.ms)} (${mins < 1 ? "just now" : `${mins} min ago`})` };
+        const mins = Math.max(0, Math.floor((now - g.ms) / 60000));
+        const level = mins >= AWOS_STALE_MIN ? "red" : mins > 30 ? "yellow" : "green";
+        return { level, mins, time: fmtZulu(g.ms), offline: level === "red" };
       }
-      if (awosLatest) return { warn: false, text: "Station: no recent report" };
+      if (awosLatest) return { level: "red", mins: null, time: null, offline: false };
       return null;   // still loading, or the relay failed (that message is already on the card)
+    }
+    function awosStationHtml(st) {
+      const age = st.mins == null ? "no recent report" : st.mins < 1 ? "just now" : `${st.mins} min ago`;
+      const pip = `<span class="awos-pip pip-${st.level}" role="img" aria-label="${esc(age)}" title="${esc(age)}"></span>`;
+      if (!st.time) return `Station: no recent report ${pip}`;
+      return `Station: last report ${esc(st.time)} ${pip}${st.offline ? ` <span class="awos-offline">— may be offline</span>` : ""}`;
     }
 
     // ========== RENDER ==========
@@ -2708,7 +2719,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.57";
+    const CURRENT_VERSION = "v1.58";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
