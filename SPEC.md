@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.50** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.51** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -108,9 +108,6 @@ Shown in this order:
    - Collapsed by default. The header reads "Special Use Airspace" plus "⚠️ Always check NOTAMs" and a toggle that switches between "Click to view ▼" and "Click to close ◄".
    - Entries show name, type, altitudes, and published schedule, with no activity guess.
 2. **Winds Aloft (9,000 ft and below):** FWA, CLE, and CMH at 3,000, 6,000, and 9,000 ft MSL: direction (nearest 10°), speed (kt), and temperature (°C); under 5 kt shows L&V. Since v1.45 the data is Open-Meteo model output (AWC's FD winds/temps tables were discontinued with the NAM retirement, NWS SCN 26-47, 3 Nov 2026): one request for all three stations, pressure levels 1000–700 hPa with geopotential heights, interpolated by height (winds as u/v components; levels below the station skipped; an altitude outside the levels shows —), using the forecast hour nearest now. Header: "Model · valid HHMMZ · fetched Nm ago". Footer: "Model winds/temps interpolated from Open-Meteo pressure levels · not an official winds aloft forecast" (Open-Meteo linked, as its licence requires). The stale banner flags it 2 h after its valid hour.
-   - The header shows the valid and "for use" times.
-   - The product is stale only after the end of its "for use" window.
-   - Strip the "TEMPS NEG ABV 24000" line.
 3. **SIGMETs:** within 150 nm, using point-in-polygon plus distance to the nearest edge.
 4. **G-AIRMETs:** within 150 nm, at or below 10,000 ft, with the same polygon test.
 5. **PIREPs:** within 150 nm, at or below FL100, up to 10, decoded for turbulence and icing. Urgent (UUA) and severe reports are highlighted.
@@ -125,7 +122,8 @@ Shown in this order:
   - Covered event types are listed in `ALERT_TYPES`: tornado, severe thunderstorm, heat, winter and cold, dense fog, high wind and wind advisory, and air quality. Badge labels are not abbreviated when there's room.
   - Clicking a badge opens an opaque modal with the headline, description, instructions, expiration time in EST/EDT, and the issuing office. It closes with ×, a click on the overlay, or Escape.
 - **Stale data banner** (purple):
-  - Triggers when a METAR is 75 minutes old or more, or when a TAF has expired (`validTimeTo` is in the past). It checks only after the first successful fetch, then every minute.
+  - Triggers when a METAR is 75 minutes old or more, a TAF has expired (`validTimeTo` is in the past), or the winds aloft model hour is more than 2 h old. It checks only after the first successful fetch, then every minute, and again as soon as each new METAR set arrives.
+  - It judges only fresh data (v1.51): if our own copy is more than 3 minutes old and no refresh was tried in the last 2 minutes (a missed refresh, e.g. after sleep), the check runs a full refresh instead and decides on the new data. If that refresh fails, the next check shows the banner as before.
   - It lists the affected airports and says: "Check aviationweather.gov directly for current conditions."
 - **METAR outage banner** (red):
   - Shown when AWC returns no data. All airport cards stay visible, and the last known data is kept.
@@ -209,6 +207,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`.
 
 - **Pull-to-refresh** (touch): pulling 75 px or more reloads the page. Short pulls, `touchcancel`, and drags inside modals, maps, iframes, or scrolled areas reset without reloading.
 - **Refresh button:** triggers a data refresh.
+- **Catching up (v1.51):** a full refresh (the same as the Refresh button) runs when the computer wakes from sleep (the page notices a gap of more than 90 s between its 15-s ticks), when a page is restored from the back/forward cache, when the network comes back, and when the stale check finds our copy out of date. Showing the tab or focusing the window refreshes only what is out of date (weather older than 60 s; winds aloft older than an hour or past its valid time). Resume refreshes are at most one per 30 s. A fetch cycle that has run for over 60 s (e.g. a request stalled during sleep) is abandoned and a new one starts; every AWC request's timeout stays armed until its body is read.
 - **Load order (v1.45):** the five AWC requests start together and each product is shown as soon as it arrives (`renderSoon` coalesces renders), so airport cards appear when the METARs land instead of waiting for the slowest product; the status line and outage logic run once all five settle. Charts (radar, prog, SPC images) and Special Use Airspace start at page load, not after the weather data.
 
 ## 12. Display rules

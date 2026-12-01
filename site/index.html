@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.50</title>
+  <title>Aviation Situation Dashboard v1.51</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -474,7 +474,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.50&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.51&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -943,9 +943,11 @@
           try {
             const ctrl = new AbortController();
             const t = setTimeout(() => ctrl.abort(), 10000);
-            const r = await fetch(proxyPath + qs, { signal: ctrl.signal });
-            clearTimeout(t);
-            if (r.ok) { const txt = await r.text(); return JSON.parse(txt); }
+            // The timer stays armed until the body is read, so a stalled response can't hang the cycle
+            try {
+              const r = await fetch(proxyPath + qs, { signal: ctrl.signal });
+              if (r.ok) { const txt = await r.text(); return JSON.parse(txt); }
+            } finally { clearTimeout(t); }
           } catch {}
           break;
         }
@@ -954,9 +956,10 @@
       try {
         const ctrl = new AbortController();
         const t = setTimeout(() => ctrl.abort(), 800);
-        const r = await fetch(url, { signal: ctrl.signal, mode: "cors" });
-        clearTimeout(t);
-        if (r.ok) { const txt = await r.text(); return JSON.parse(txt); }
+        try {
+          const r = await fetch(url, { signal: ctrl.signal, mode: "cors" });
+          if (r.ok) { const txt = await r.text(); return JSON.parse(txt); }
+        } finally { clearTimeout(t); }
       } catch {}
       // 3. Fallback to third-party proxies
       const PROXIES = [
@@ -967,14 +970,15 @@
         try {
           const ctrl = new AbortController();
           const t = setTimeout(() => ctrl.abort(), 6000);
-          const r = await fetch(p.url + encodeURIComponent(url), { signal: ctrl.signal });
-          clearTimeout(t);
-          if (!r.ok) continue;
-          if (p.type === "envelope") {
-            const env = await r.json();
-            return JSON.parse(env.contents);
-          }
-          return await r.json();
+          try {
+            const r = await fetch(p.url + encodeURIComponent(url), { signal: ctrl.signal });
+            if (!r.ok) continue;
+            if (p.type === "envelope") {
+              const env = await r.json();
+              return JSON.parse(env.contents);
+            }
+            return await r.json();
+          } finally { clearTimeout(t); }
         } catch { continue; }
       }
       console.warn("wxFetch: all methods failed for", url);
@@ -1694,10 +1698,16 @@
       _renderQueued = true;
       setTimeout(() => { _renderQueued = false; render(); }, 0);
     }
+    let _fetchStartedAt = 0;
     function fetchData() {
-      if (_fetchInFlight) return _fetchInFlight;           // coalesce overlapping calls
-      _fetchInFlight = _fetchDataInner().finally(() => { _fetchInFlight = null; });
-      return _fetchInFlight;
+      // Coalesce overlapping calls — but never wait on a cycle that has run for over a minute
+      // (e.g. a request that stalled while the computer slept); start a fresh one instead (v1.51)
+      if (_fetchInFlight && Date.now() - _fetchStartedAt < 60000) return _fetchInFlight;
+      _fetchStartedAt = Date.now();
+      weatherData.lastAttempt = _fetchStartedAt;
+      const p = _fetchDataInner().finally(() => { if (_fetchInFlight === p) _fetchInFlight = null; });
+      _fetchInFlight = p;
+      return p;
     }
     async function _fetchDataInner() {
       if (document.hidden && weatherData.lastFetch) return; // resume on visibilitychange
@@ -1712,6 +1722,7 @@
             if (!l.length) return;
             weatherData.metars = l; weatherData.metarOutage = false; weatherData.lastFetch = Date.now();
             document.getElementById("outageBanner").style.display = "none";
+            setTimeout(checkStaleMETARs, 0);   // clear a stale banner now, not after the slowest product
           }),
           take(`${AWC}/taf?ids=${IDS}&format=json`, l => { weatherData.tafs = l; }),
           take(`${AWC}/pirep?format=json&bbox=38,-87,43,-80&hours=3`, l => { weatherData.pireps = l; }),
@@ -1932,6 +1943,11 @@
       else el.style.color = 'var(--ifr)';
     }
     function checkStaleMETARs() {
+      // If our own copy is old because a refresh was missed (sleep, hidden window), refresh first and
+      // judge staleness on the new data, instead of showing the banner for data we simply haven't updated (v1.51)
+      const sinceFetch = weatherData.lastFetch ? Date.now() - weatherData.lastFetch : 0;
+      const sinceTry = weatherData.lastAttempt ? Date.now() - weatherData.lastAttempt : Infinity;
+      if (sinceFetch > 180000 && sinceTry > 120000 && !document.hidden) { resumeRefresh(true); return; }
       const metars = Array.isArray(weatherData.metars) ? weatherData.metars : [];
       const tafs = Array.isArray(weatherData.tafs) ? weatherData.tafs : [];
       const now = Date.now();
@@ -2275,7 +2291,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.50";
+    const CURRENT_VERSION = "v1.51";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -3015,12 +3031,36 @@
 
     // Hidden tab: nothing is visible, so skip the network/CPU work and catch up when the
     // user comes back. Intervals keep ticking but each callback bails via _hidden.
-    document.addEventListener('visibilitychange', () => {
+    // v1.51: also catch up after the computer sleeps, a tab restored from the back/forward cache,
+    // the window regaining focus, or the network coming back — the same as pressing Refresh.
+    // force = woke from sleep / restored page / back online / missed refresh: refresh everything (like Refresh).
+    // Otherwise (tab shown, window focused): refresh only what is out of date.
+    let _lastResume = 0;
+    function resumeRefresh(force) {
       if (document.hidden) return;
-      const stale = !weatherData.lastFetch || Date.now() - weatherData.lastFetch > 60000;
-      if (stale) { fetchData(); refreshCharts(); }
       updateClocks();
-    });
+      const now = Date.now();
+      if (now - _lastResume < 30000) return;   // several resume events often fire together
+      const wxOld = !weatherData.lastFetch || now - weatherData.lastFetch > 60000;
+      const wa = weatherData.windsAloft;
+      const windsOld = !wa || now - wa.fetchedAt > 3600000 || (wa.validEpoch && wa.validEpoch < now);
+      if (force) { _lastResume = now; refreshAll(); return; }
+      if (!wxOld && !windsOld) return;
+      _lastResume = now;
+      if (wxOld) { fetchData(); refreshCharts(); }
+      if (windsOld) fetchWindsAloft();
+    }
+    document.addEventListener('visibilitychange', () => resumeRefresh(false));
+    window.addEventListener('pageshow', e => { if (e.persisted) resumeRefresh(true); });
+    window.addEventListener('focus', () => resumeRefresh(false));
+    window.addEventListener('online', () => resumeRefresh(true));
+    // Sleep detection: timers stop while the computer sleeps, so a long gap between ticks means we woke up
+    let _lastTick = Date.now();
+    setInterval(() => {
+      const now = Date.now(), gap = now - _lastTick;
+      _lastTick = now;
+      if (gap > 90000) resumeRefresh(true);
+    }, 15000);
   </script>
 
   <!-- Briefing view (full screen) -->

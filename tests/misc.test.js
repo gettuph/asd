@@ -235,3 +235,22 @@ test('D-ATIS: KCLE labelled arrival & departure; single-ATIS airports (KCMH, KIN
     x.setAtis(id, null);
   }
 });
+
+// ---- stale banner after sleep / missed refresh (v1.51) ----
+test('checkStaleMETARs: old local copy triggers a refresh instead of the stale banner', () => {
+  const saved = x.getWeatherData(), savedResume = ctx.resumeRefresh;
+  const calls = [];
+  ctx.resumeRefresh = f => calls.push(f);
+  const old = Date.now() - 3 * 3600000;
+  const iso = new Date(old).toISOString();
+  try {
+    // last successful fetch 3 h ago, last attempt also old → refresh first, no banner decision yet
+    x.setWeatherData({ ...saved, metars: [{ icaoId: 'KTOL', obsTime: iso }], tafs: [], windsAloft: null, lastFetch: old, lastAttempt: old });
+    ctx.checkStaleMETARs();
+    assert.deepEqual(calls, [true]);
+    // a refresh was just attempted (and failed): judge the data we have, no second refresh
+    x.setWeatherData({ ...saved, metars: [{ icaoId: 'KTOL', obsTime: iso }], tafs: [], windsAloft: null, lastFetch: old, lastAttempt: Date.now() });
+    ctx.checkStaleMETARs();
+    assert.deepEqual(calls, [true]);
+  } finally { ctx.resumeRefresh = savedResume; x.setWeatherData(saved); }
+});

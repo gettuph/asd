@@ -116,6 +116,14 @@ check('desktop (wide + mouse/trackpad): bottom ADS-B panel hidden, desktop-only 
 check('desktop ADS-B tile opens the media modal on the BGSU fleet, with maximize', /class="card desktop-only"[\s\S]*?openMediaModal\('adsb'\)/.test(src) && /adsb: \{[\s\S]*?defaultTab: "bgsu"[\s\S]*?maximize: true/.test(src));
 check('desktop: ADS-B panel is 3/4 width and centered (page stays scrollable beside the map)', /@media \(min-width: 1024px\)[\s\S]*?#panel-adsb \{ width: 75%; margin: 0 auto; \}/.test(html));
 
+// ---- 6d. resume / stale data (v1.51) -----------------------------------------------------
+check('resume: visibilitychange, pageshow (bfcache), focus, online, and a sleep-gap ticker all call resumeRefresh',
+  ["addEventListener('visibilitychange', () => resumeRefresh(false))", "addEventListener('pageshow', e => { if (e.persisted) resumeRefresh(true); })",
+   "addEventListener('focus', () => resumeRefresh(false))", "addEventListener('online', () => resumeRefresh(true))", "if (gap > 90000) resumeRefresh(true);"].every(x => src.includes(x)));
+check('fetchData never waits on a cycle older than 60 s', /if \(_fetchInFlight && Date\.now\(\) - _fetchStartedAt < 60000\) return _fetchInFlight;/.test(src));
+check('wxFetch keeps its timeout armed through the body read (no clearTimeout before reading)', (() => { const w = src.slice(src.indexOf('async function wxFetch'), src.indexOf('const asList')); return (w.match(/finally \{ clearTimeout\(t\); \}/g) || []).length === 3 && !/clearTimeout\(t\);\n\s*if \(/.test(w); })());
+check('stale banner re-checked as soon as METARs arrive', /weatherData\.lastFetch = Date\.now\(\);[\s\S]{0,120}setTimeout\(checkStaleMETARs, 0\)/.test(src));
+
 // ---- 7. Mobile Safari rules (AGENTS.md rule 9) -----------------------------------------
 const headerCss = ((html.match(/\.header\s*\{[^}]*\}/) || [''])[0]).replace(/\/\*[\s\S]*?\*\//g, '');
 check('.header does not combine position:sticky with overflow:hidden', !(/position:\s*sticky/.test(headerCss) && /overflow:\s*hidden/.test(headerCss)));
