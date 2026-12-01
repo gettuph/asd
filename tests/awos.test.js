@@ -151,6 +151,10 @@ test('card: transcript as received, labelled METAR-style line, decoded grid, not
   assert.match(body, /^card-body awos-body"><div class="awos-label">/);
   assert.ok(html.includes('Transcribed from AWOS — may contain errors'));
   assert.ok(!html.includes('wind direction magnetic'), 'removed from the label in v1.55');
+  // v1.57: notice and 'Data: ATIS Relay · Status' sit inside the transcript frame, under the transcript
+  const frame = html.slice(html.indexOf('awos-frame'), html.indexOf('</div><details'));
+  assert.match(frame, /<div class="awos-text">[^<]*<\/div><div class="atis-notice awos-notice">⚠️ Unofficial\. Not for operational use\. Confirm on frequency\.<\/div><div class="atis-foot awos-foot"><span>Data: <a href="https:\/\/atisrelay\.com"[^>]*>ATIS Relay<\/a> · Status: ready<\/span><\/div>$/);
+  assert.equal((html.match(/Unofficial\. Not for operational use/g) || []).length, 1, 'notice shown once');
   assert.match(html, /1G0 \d{6}Z AUTO 15005KT 10SM CLR 06\/01 A3020/, 'report time comes from ATIS Relay\'s valid time');
   assert.ok(html.includes('150° magnetic at 5 kt'));
   assert.ok(html.includes('Clear below 12,000 ft'));
@@ -261,4 +265,14 @@ test('station line: last report time and age; "may be offline" at 75 min; no rec
   assert.ok(!/awos-station/.test(renderAwosCard(APT())));
   x.setAwosState({ err: 'network error' });
   assert.equal(ctx.awosStationLine(), null);
+});
+
+test('card with no report: the notice and attribution still show, on their own', () => {
+  x.setAwosState({ latest: { icao: '1G0', transcript: null, call_status: 'na' } });
+  const html = renderAwosCard(APT());
+  assert.ok(!/awos-frame/.test(html));
+  assert.match(html, /No 1G0 AWOS report from the last hour\.<\/p><div class="atis-notice awos-notice">⚠️ Unofficial\. Not for operational use\. Confirm on frequency\.<\/div>/);
+  assert.match(html, /Data: <a href="https:\/\/atisrelay\.com"[^>]*>ATIS Relay<\/a> · Status: na/);
+  x.setAwosState({});
+  assert.match(renderAwosCard(APT()), /Loading 1G0 AWOS…<\/p><div class="atis-notice awos-notice">/);
 });

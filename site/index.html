@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.56</title>
+  <title>Aviation Situation Dashboard v1.57</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -293,6 +293,11 @@
     .awos-text { white-space:pre-wrap; }
     .awos-warn { margin:0 0 6px; }
     .awos-station { margin:0 0 2px; }
+    .awos-notice { margin-bottom:8px; }
+    .awos-foot { margin-bottom:8px; }
+    .awos-frame .awos-notice, .awos-frame .awos-foot, .awos-frame .atis-warn { font-family:var(--sans); }
+    .awos-frame .awos-notice { margin:8px 0 6px; }
+    .awos-frame .awos-foot { margin:0; }
     .awos-play { margin-bottom:6px; }
     .awos-play .atis-refresh { font-family:var(--sans); background:var(--surface); }
     .awos-label { font-size:11px; color:var(--text-muted); margin:-4px 0 4px; }
@@ -481,7 +486,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.56&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.57&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1635,6 +1640,17 @@
           </div>` : ""}
         </div>
         <div class="card-body awos-body">`;
+      // ATIS Relay's notice, any other warnings it sends, and the attribution/status line. Inside the
+      // transcript frame, under the transcript (v1.57); on their own when there is no report to show.
+      let relay = `<div class="atis-notice awos-notice">⚠️ ${esc(ATIS_NOTICE)}</div>`;
+      const shownData = d || latest;
+      if (shownData) {
+        if (shownData.notice && shownData.notice !== ATIS_NOTICE) relay += `<p class="atis-warn">${esc(shownData.notice)}</p>`;
+        for (const [k, v] of Object.entries(shownData)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) relay += `<p class="atis-warn">${esc(v)}</p>`;
+      }
+      const status = latest && latest.call_status ? latest.call_status : d && d.call_status;
+      const official = shownData && shownData.official === true;
+      relay += `<div class="atis-foot awos-foot"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${status ? ` · Status: ${esc(status)}` : ""}${official ? " · Marked official by ATIS Relay" : ""}</span></div>`;
       if (!g) {
         if (awosErr) html += `<p class="atis-warn">1G0 AWOS unavailable right now (${esc(awosErr)}).</p>`;
         else if (!awosLatest) html += `<p class="atis-msg">Loading 1G0 AWOS…</p>`;
@@ -1656,18 +1672,10 @@
         const tx = awosSplitTranscript(d.transcript);
         const canPlay = d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
         if (tx.warnings.length) html += `<p class="atis-warn awos-warn">${esc(tx.warnings.join(" "))}</p>`;
-        html += `<div class="raw-metar awos-frame">${canPlay ? `<div class="awos-play">${awosPlayHtml(d.transcript_id)}</div>` : ""}<div class="awos-text">${esc(tx.body)}</div></div>`;
+        html += `<div class="raw-metar awos-frame">${canPlay ? `<div class="awos-play">${awosPlayHtml(d.transcript_id)}</div>` : ""}<div class="awos-text">${esc(tx.body)}</div>${relay}</div>`;
         if (!m) html += `<p class="atis-msg" style="margin-bottom:10px">Not every field could be read from this transcript, so it is shown as received only.</p>`;
       }
-      html += `<div class="atis-notice" style="margin-bottom:8px">⚠️ ${esc(ATIS_NOTICE)}</div>`;
-      const shownData = d || latest;
-      if (shownData) {
-        if (shownData.notice && shownData.notice !== ATIS_NOTICE) html += `<p class="atis-warn">${esc(shownData.notice)}</p>`;
-        for (const [k, v] of Object.entries(shownData)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) html += `<p class="atis-warn">${esc(v)}</p>`;
-      }
-      const status = latest && latest.call_status ? latest.call_status : d && d.call_status;
-      const official = shownData && shownData.official === true;
-      html += `<div class="atis-foot" style="margin-bottom:8px"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${status ? ` · Status: ${esc(status)}` : ""}${official ? " · Marked official by ATIS Relay" : ""}</span></div>`;
+      if (!g) html += relay;   // no transcript frame: the notice and attribution stand on their own
       // Runway winds: the sketch is drawn on true north, so the magnetic wind is converted for it
       const rwys = RUNWAYS[apt.icao];
       if (m && !m.windMissing && (rwys || runwayGeo[apt.icao])) {
@@ -2700,7 +2708,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.56";
+    const CURRENT_VERSION = "v1.57";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
