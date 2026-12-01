@@ -253,7 +253,7 @@ test('station line: last report time and age; "may be offline" at 75 min; no rec
   assert.match(ctx.awosStationLine().text, /\(just now\)$/);
   x.setAwosState({ latest: at(74.5), good: at(74.5) });
   assert.equal(ctx.awosStationLine().warn, false);
-  x.setAwosState({ latest: { icao: '1G0', transcript: null, call_status: 'na' }, good: at(75) });
+  x.setAwosState({ latest: { icao: '1G0', transcript: null, call_status: 'na' }, good: at(75.5) });   // clear of the boundary: report times are rounded to the second
   const off = ctx.awosStationLine();
   assert.equal(off.warn, true);
   assert.equal(off.text, 'Station: no report in over 75 minutes — the station may be offline');
