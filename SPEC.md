@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.58** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.59** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -177,19 +177,20 @@ The header theme is based only on the KTOL METAR body, before `RMK`.
 
 - Opened by the dimmed grid icon to the left of the fullscreen button. Closes with ×, Escape, or the icon.
 - Top warning, verbatim: "⚠️ This information is for situational awareness only. It must not be used for official flight planning. Always obtain a proper weather briefing through approved sources."
+- **Who it's for (owner, v1.59):** computers and the classroom's large widescreen TVs (16:9: 1920×1080, 2560×1440, 4K). The iPad and phone layouts below still exist but aren't needed and aren't maintained; don't spend effort on them.
 - **Content:**
-  - KTOL METAR: category badge, alert badges, raw text, and decoded fields including density altitude.
-  - KTOL TAF, colored by category.
+  - **1G0 AWOS** (first pane, since v1.59; it replaced the KTOL METAR): category badge and "Transcribed from AWOS — may contain errors" on one line, the METAR-style line, and the decoded fields as on the 1G0 card (wind magnetic), plus ATIS Relay's warnings ("Altimeter unverified. METAR unavailable."), the stale warning, and any other ATIS Relay message. A footer that never scrolls away holds "⚠️ Unofficial. Not for operational use. Confirm on frequency." and "Data: ATIS Relay · Station: last report HHMMZ" with the age pip. A transcript that doesn't decode is shown as received. Pane header: "1G0 AWOS" with report time and age. (`briefAwosHtml`)
+  - **KTOL TAF** (second pane, header "KTOL TAF"), colored by category. There is no TAF for 1G0.
   - WPC 12-hour prog chart.
   - Central Great Lakes radar loop.
   - Local and Zulu clock.
 - **Layouts:**
-  - 1400 px and wider: 3 columns (METAR over TAF, then the prog chart, then radar). The text column is 1.25× the width of each image column; the two images get equal width with no cropping or stretching.
+  - 1400 px and wider: 3 columns (1G0 AWOS over KTOL TAF, then the prog chart, then radar). Checked at 1920×1080, 2560×1440, and 3840×2160 with nothing scrolling; a 1280×720 screen uses the 2×2 layout and the 1G0 pane scrolls. The text column is 1.25× the width of each image column; the two images get equal width with no cropping or stretching.
   - iPad landscape: 2×2.
   - iPad portrait: METAR | TAF over the charts, scrollable.
   - Phone: single column.
 - **Text size:** the raw METAR and the TAF always use the same size, scaled with viewport width: about 34 px on a 1920-wide display (`clamp(22px, 1.75vw, 36px)`), 20 px on an iPad in landscape, 16 px on a phone. Decoded METAR fields are one step smaller (about 27 px at 1920).
-- **Row heights (1400 px and wider):** the METAR row sizes to its content up to 58 vh and the TAF row takes the rest (`grid-template-rows: fit-content(58vh) minmax(0,1fr)`). A typical 3-line METAR and a 7-period TAF both fit at 1080p without scrolling; an unusually long METAR borrows height from the TAF, which then scrolls. Panes scroll instead of clipping.
+- **Row heights (1400 px and wider):** the 1G0 AWOS row sizes to its content up to 58 vh and the TAF row takes the rest (`grid-template-rows: fit-content(58vh) minmax(0,1fr)`). A typical 3-line METAR and a 7-period TAF both fit at 1080p without scrolling; an unusually long METAR borrows height from the TAF, which then scrolls. Panes scroll instead of clipping.
 - **Images:** positioned absolutely inside their panes so Safari can't overflow the grid. Grid tracks use a minimum of 0.
 
 ## 9a. Airport lookup (modal)

@@ -275,3 +275,20 @@ test('card with no report: the notice and attribution still show, on their own',
   x.setAwosState({});
   assert.match(renderAwosCard(APT()), /Loading 1G0 AWOS…<\/p><div class="atis-notice awos-notice">/);
 });
+
+test('briefing view 1G0 pane: badge + label + METAR-style line + decoded fields; warnings; notice and attribution in the footer', () => {
+  const d = reply();
+  x.setAwosState({ latest: d, good: d });
+  const { body, foot } = ctx.briefAwosHtml();
+  assert.match(body, /<div class="awos-brief-top"><span class="cat-badge cat-VFR"[^>]*>VFR<\/span><span class="awos-label">Transcribed from AWOS — may contain errors<\/span><\/div><div class="raw-metar">1G0 \d{6}Z AUTO 15005KT 10SM CLR 06\/01 A3020<\/div>/);
+  assert.match(body, /150° magnetic at 5 kt/);
+  assert.match(body, /Altimeter unverified\. METAR unavailable\./, 'ATIS Relay warnings are shown');
+  assert.ok(foot.includes('⚠️ Unofficial. Not for operational use. Confirm on frequency.'));
+  assert.match(foot, /Data: <a href="https:\/\/atisrelay\.com"[^>]*>ATIS Relay<\/a> · Station: last report \d{4}Z <span class="awos-pip pip-green"/);
+  const bad = reply({ transcript: GARBLED });
+  x.setAwosState({ latest: bad, good: bad });
+  const b2 = ctx.briefAwosHtml();
+  assert.match(b2.body, /Wind 200 at wind/); assert.ok(!/cat-badge/.test(b2.body));
+  x.setAwosState({});
+  assert.match(ctx.briefAwosHtml().body, /Loading 1G0 AWOS…/);
+});

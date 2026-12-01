@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.58</title>
+  <title>Aviation Situation Dashboard v1.59</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -412,8 +412,8 @@
     .brief-head { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 18px; background:var(--surface); border-bottom:1px solid var(--border); flex-shrink:0; }
     .brief-head h2 { font-size:18px; font-weight:700; margin:0; display:flex; align-items:center; gap:12px; }
     .brief-head .sub { font-size:13px; color:var(--text-muted); font-weight:400; }
-    /* Row 1 (METAR) sizes to its content up to 58vh; row 2 (TAF) gets the rest. A long METAR with remarks
-       borrows height from the TAF instead of hiding its decoded fields behind a scrollbar. */
+    /* Row 1 (1G0 AWOS since v1.59; was the KTOL METAR) sizes to its content up to 58vh; row 2 (KTOL TAF) gets
+       the rest. A long report borrows height from the TAF instead of hiding its decoded fields behind a scrollbar. */
     .brief-grid { flex:1; min-height:0; display:grid; grid-template-columns:minmax(440px, 1.25fr) minmax(0,1fr) minmax(0,1fr); grid-template-rows:fit-content(58vh) minmax(0,1fr); gap:12px; padding:12px; }
     .brief-pane.p-metar { grid-column:1; grid-row:1; }
     .brief-pane.p-taf   { grid-column:1; grid-row:2; }
@@ -431,6 +431,13 @@
     .brief .cat-badge { font-size:clamp(14px, 1vw, 20px) !important; padding:4px 12px !important; }
     .brief .taf { font-family:var(--mono); font-size:clamp(22px, 1.75vw, 36px); line-height:1.45; white-space:pre-wrap; word-break:break-word; }
     .brief-pane .ph { font-size:clamp(12px, 0.8vw, 16px); }
+    .brief .awos-brief-top { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-bottom:8px; }
+    .brief .awos-label { font-size:clamp(12px, 0.8vw, 16px); margin:0; }
+    .brief-pane .pf { flex-shrink:0; padding:8px 14px; border-top:1px solid var(--border); }
+    .brief .awos-brief-msg { font-size:clamp(13px, 0.85vw, 17px); margin:6px 0 0; }
+    .brief .awos-brief-foot { font-size:clamp(12px, 0.8vw, 16px); color:var(--text-muted); display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+    .brief .awos-brief-foot .atis-notice { font-size:inherit; padding:3px 8px; }
+    .brief .awos-brief-foot a { color:inherit; }
     /* Tablets & small laptops (landscape): 2×2 that fits the screen — METAR | Prog over TAF | Radar */
     @media (max-width: 1399px) {
       .brief-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:minmax(0,1fr) minmax(0,1fr); }
@@ -490,7 +497,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.58&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.59&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -501,7 +508,7 @@
         <button class="icon-btn" id="lookupBtn" aria-label="Look up an airport's METAR and TAF" title="Airport lookup" style="opacity:0.55">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
         </button>
-        <button class="icon-btn" id="briefBtn" aria-label="Open KTOL briefing view" title="Briefing view — KTOL METAR, TAF, prog &amp; radar" style="opacity:0.55">
+        <button class="icon-btn" id="briefBtn" aria-label="Open KTOL briefing view" title="Briefing view — 1G0 AWOS, KTOL TAF, prog &amp; radar" style="opacity:0.55">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></svg>
         </button>
         <button class="icon-btn" id="fullscreenBtn" aria-label="Enter fullscreen" title="Fullscreen — for class use" style="opacity:0.55">
@@ -1571,7 +1578,7 @@
           if (typeof j.transcript === "string" && j.transcript.trim()) awosGood = { data: j, t: Date.now(), m: parseAwos(j.transcript, awosReportMs(j)) };
         } else awosErr = atisErrText(j && j.error, r.status);
       } catch { awosErr = "network error"; }
-      finally { _awosInflight = false; renderAirportsOnly(); }
+      finally { _awosInflight = false; renderAirportsOnly(); renderBriefModal(false); }
     }
     // Recording: one <audio> element outside the cards (cards are rebuilt every refresh); plays only on click
     function awosAudioEl() {
@@ -2719,7 +2726,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.58";
+    const CURRENT_VERSION = "v1.59";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -2760,20 +2767,12 @@
 
     function renderBriefModal(force) {
       if (!briefOpen()) return;
-      const m = getMetar(Array.isArray(weatherData.metars) ? weatherData.metars : [], 'KTOL');
+      // v1.59: the first pane is the 1G0 AWOS (owner); the KTOL TAF stays in the second
       const t = getTaf(Array.isArray(weatherData.tafs) ? weatherData.tafs : [], 'KTOL');
-      const obKey = (m && m.rawOb || '') + '|' + (t && t.rawTAF || '');
+      const g = awosShown(), st = awosStationLine();
+      const obKey = (t && t.rawTAF || '') + '|' + (g ? g.data.transcript_id : '') + '|' + (st ? st.level : '') + '|' + (awosErr || '') + '|' + (awosLatest ? awosLatest.t : '') + '|' + (weatherData.alerts[AWOS_ICAO] || []).length;
       if (!force && obKey === _briefLastOb) return; // nothing changed — don't disturb the display
       _briefLastOb = obKey;
-
-      const mEl = document.getElementById('briefMetar');
-      if (m) {
-        document.getElementById('briefMetarTime').innerHTML = `${esc(fmtZulu(m.obsTime || m.reportTime))} · ${timeAgo(m.obsTime || m.reportTime)}`;
-        mEl.innerHTML = metarDetailHtml(m, (weatherData.alerts.KTOL||[]).map(a=>`<span class="alrt-badge ${a.cls}" style="font-size:11px">${esc(a.label)}</span>`).join(''));
-      } else {
-        document.getElementById('briefMetarTime').textContent = '';
-        mEl.innerHTML = `<p style="font-size:15px;color:var(--text-muted)">No current KTOL METAR available.</p>`;
-      }
 
       const tEl = document.getElementById('briefTaf');
       if (t && t.rawTAF) {
@@ -2784,6 +2783,48 @@
         document.getElementById('briefTafTime').textContent = '';
         tEl.innerHTML = `<p style="font-size:15px;color:var(--text-muted)">No current KTOL TAF available.</p>`;
       }
+
+      // 1G0 AWOS pane (v1.59): same style as the KTOL METAR; no TAF exists for 1G0
+      document.getElementById('briefAwosTime').innerHTML = g && g.ms ? `${esc(fmtZulu(g.ms))} · ${timeAgo(g.ms)}` : '';
+      const aw = briefAwosHtml();
+      document.getElementById('briefAwos').innerHTML = aw.body;
+      document.getElementById('briefAwosFoot').innerHTML = aw.foot;
+    }
+    // The 1G0 pane: category badge, "Transcribed from AWOS — may contain errors", the METAR-style line and the
+    // decoded fields; ATIS Relay's warnings, notice, attribution and the station line are always shown with it.
+    function briefAwosHtml() {
+      const g = awosShown(), m = g ? g.m : null, d = g ? g.data : null;
+      const alerts = (weatherData.alerts[AWOS_ICAO] || []).map(a => `<span class="alrt-badge ${a.cls}" style="font-size:11px">${esc(a.label)}</span>`).join('');
+      let h = '';
+      if (!g) {
+        h += `<p style="font-size:15px;color:var(--text-muted)">${awosErr ? `1G0 AWOS unavailable right now (${esc(awosErr)}).` : !awosLatest ? 'Loading 1G0 AWOS…' : 'No 1G0 AWOS report from the last hour.'}</p>`;
+      } else {
+        const tx = awosSplitTranscript(d.transcript);
+        if (m) {
+          // badge and label on one line to save height in the shared column
+          h += `<div class="awos-brief-top">${m.fltCat ? `<span class="cat-badge cat-${m.fltCat}" style="font-size:14px;padding:3px 10px">${m.fltCat}</span>` : ''}${alerts}<span class="awos-label">${esc(AWOS_LABEL)}</span></div><div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
+            wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
+            sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: m.altim != null ? fmtAlt(m.altim) : "Altimeter missing",
+            temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da: fmtDA(m.temp, m.altim, m.elev) });
+        } else {
+          if (alerts) h += `<div style="display:flex;gap:10px;margin-bottom:10px">${alerts}</div>`;
+          h += `<div class="raw-metar awos-text">${esc(tx.body)}</div><p class="atis-msg awos-brief-msg">Not every field could be read from this transcript, so it is shown as received only.</p>`;
+        }
+        if (tx.warnings.length) h += `<p class="atis-warn awos-brief-msg">${esc(tx.warnings.join(" "))}</p>`;
+        if (awosErr) h += `<p class="atis-warn awos-brief-msg">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
+        if (awosIsStale()) h += `<p class="atis-warn awos-brief-msg">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</p>`;
+      }
+      const shown = d || (awosLatest && awosLatest.data);
+      let extra = '';
+      if (shown) {
+        if (shown.notice && shown.notice !== ATIS_NOTICE) extra += `<p class="atis-warn awos-brief-msg">${esc(shown.notice)}</p>`;
+        for (const [k, v] of Object.entries(shown)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) extra += `<p class="atis-warn awos-brief-msg">${esc(v)}</p>`;
+      }
+      const status = awosLatest && awosLatest.data.call_status ? awosLatest.data.call_status : d && d.call_status;
+      const st = awosStationLine();
+      // The notice and attribution sit in the pane's fixed footer, so they stay in view even if the pane scrolls
+      const foot = `<div class="awos-brief-foot"><span class="atis-notice">⚠️ ${esc(ATIS_NOTICE)}</span><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${st ? ` · ${awosStationHtml(st)}` : ""}${status && status !== "ready" ? ` · Status: ${esc(status)}` : ""}${shown && shown.official === true ? " · Marked official by ATIS Relay" : ""}</span></div>`;
+      return { body: h + extra, foot };
     }
     function refreshBriefImages() {
       if (!briefOpen() || document.hidden) return;
@@ -3502,9 +3543,9 @@
       </div>
     </div>
     <div class="brief-grid">
-      <div class="brief-pane p-metar"><div class="ph"><span>METAR</span><span id="briefMetarTime" style="font-family:var(--mono);text-transform:none;letter-spacing:0"></span></div><div class="pb" id="briefMetar"></div></div>
+      <div class="brief-pane p-metar"><div class="ph"><span>1G0 AWOS</span><span id="briefAwosTime" style="font-family:var(--mono);text-transform:none;letter-spacing:0"></span></div><div class="pb" id="briefAwos"></div><div class="pf" id="briefAwosFoot"></div></div>
       <div class="brief-pane p-prog"><div class="ph"><span>12-Hour Surface Prog</span><span style="text-transform:none;letter-spacing:0;font-weight:400">WPC</span></div><div class="pb img"><img id="briefProg" alt="12-Hour Surface Prog"></div></div>
-      <div class="brief-pane p-taf"><div class="ph"><span>TAF</span><span id="briefTafTime" style="font-family:var(--mono);text-transform:none;letter-spacing:0"></span></div><div class="pb" id="briefTaf"></div></div>
+      <div class="brief-pane p-taf"><div class="ph"><span>KTOL TAF</span><span id="briefTafTime" style="font-family:var(--mono);text-transform:none;letter-spacing:0"></span></div><div class="pb" id="briefTaf"></div></div>
       <div class="brief-pane p-radar"><div class="ph"><span>Radar — Central Great Lakes</span><span style="text-transform:none;letter-spacing:0;font-weight:400">NWS NEXRAD loop</span></div><div class="pb img"><img id="briefRadar" alt="Central Great Lakes radar loop"></div></div>
     </div>
   </div>

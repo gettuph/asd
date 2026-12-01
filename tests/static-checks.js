@@ -159,6 +159,7 @@ check('stale banner re-checked as soon as METARs arrive', /weatherData\.lastFetc
 const headerCss = ((html.match(/\.header\s*\{[^}]*\}/) || [''])[0]).replace(/\/\*[\s\S]*?\*\//g, '');
 check('.header does not combine position:sticky with overflow:hidden', !(/position:\s*sticky/.test(headerCss) && /overflow:\s*hidden/.test(headerCss)));
 const briefImgCss = (html.match(/\.brief-pane \.pb\.img img\s*\{[^}]*\}/) || [''])[0];
+check('briefing view (v1.59): first pane is 1G0 AWOS, second is KTOL TAF, then prog and radar', /<div class="brief-pane p-metar"><div class="ph"><span>1G0 AWOS<\/span>[^\n]*id="briefAwos"[^\n]*id="briefAwosFoot"/.test(html) && /<div class="brief-pane p-taf"><div class="ph"><span>KTOL TAF<\/span>[^\n]*id="briefTaf"/.test(html) && !/id="briefMetar"/.test(html));
 check('briefing images are absolutely positioned (not height:100% in flow)', /position:\s*absolute/.test(briefImgCss));
 check('briefing grid tracks have zero minimum (minmax(0,1fr))', /\.brief-grid\s*\{[^}]*minmax\(0,1fr\)/.test(html));
 check('scrolling briefing layouts use max-content rows', !/grid-auto-rows:\s*auto/.test(html));
