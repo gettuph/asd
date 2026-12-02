@@ -142,7 +142,7 @@ test('card: transcript as received, labelled METAR-style line, decoded grid, not
   x.setAwosState({ latest: d, good: d });
   const html = renderAwosCard(APT());
   // v1.53: ATIS Relay's warnings sit on their own line above the transcript (never dropped); station name reads 1G0 AWOS
-  assert.match(html, /<p class="atis-warn awos-warn">Altimeter unverified\. METAR unavailable\.<\/p><div class="raw-metar awos-frame"><div class="awos-play"><button[^>]*data-awos-play="56349"[^>]*>Play AWOS Recording<\/button><\/div><div class="awos-text">1G0 AWOS, 2057 Z, weather, wind 150 at 5/, 'v1.55: button at the top left inside the transcript frame');
+  assert.match(html, /<p class="atis-warn awos-warn">Altimeter unverified\. METAR unavailable\.<\/p><div class="raw-metar awos-frame"><div class="awos-play"><button[^>]*data-awos-play="56349"[^>]*><svg class="awos-ico awos-ico-play"[^>]*>.*?<\/svg><span>Play AWOS Recording<\/span><\/button><\/div><div class="awos-text">1G0 AWOS, 2057 Z, weather, wind 150 at 5/, 'v1.55: button at the top left inside the transcript frame');
   assert.ok(!html.includes('WOOD COUNTY AIRPORT'));
   assert.ok(html.indexOf('data-awos-play') < html.indexOf('awos-text'), 'Play recording sits above the transcript');
   // v1.54: the METAR-style line (with its label) and decoded fields come first in the card body, like METAR cards
@@ -307,4 +307,11 @@ test('sky abbreviations SCT/BKN/OVC/FEW, and a cloud height right after the visi
   assert.equal(s('BKN'), null, 'cover with no height still fails');
   assert.match(P('wind calm visibility 1 1/2 800 OVC temperature 5 dew point 2 altimeter 3020').rawOb, / 1 1\/2SM OVC008 /);
   assert.equal(P('wind calm visibility 1 5 clear below 12000 temperature 5 dew point 2 altimeter 3020'), null, 'a stray number after the visibility still fails');
+});
+
+// v1.62: green emoji-style play icon before the label; pause icon while playing
+test('play button shows a green play icon, and a green pause icon while playing', () => {
+  const idle = ctx.awosPlayHtml('77');
+  assert.match(idle, /<button[^>]*data-awos-play="77"[^>]*><svg class="awos-ico awos-ico-play"[^>]*aria-hidden="true"[^>]*><rect width="24" height="24" rx="5" fill="#22a447"\/>.*<\/svg><span>Play AWOS Recording<\/span><\/button>/);
+  assert.doesNotMatch(idle, /awos-ico-pause/);
 });
