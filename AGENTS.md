@@ -53,6 +53,7 @@ Read `INTENT.md` (why it exists and what to protect), `SPEC.md` (what it does), 
 14. **Airport order.** The ≤ 35 mi tab is 1G0, KTOL, KTDZ, KFDY, KDUH, with 1G0 first (owner, v1.52); the other tabs are alphabetical. 1G0 has no METAR or TAF: keep it out of the AWC ids (`IDS`) and render it with `renderAwosCard`.
 15. **1G0 AWOS card.** Show the transcript as received, except for the two owner-approved display changes (v1.53): ATIS Relay's leading warnings move to the line above it (never dropped) and the station name reads "1G0 AWOS". Show the METAR-style line only under the label "Transcribed from AWOS — may contain errors". Decode only when every field reads cleanly; never guess a field. AWOS voice winds are magnetic: show them as magnetic and convert to true (`AWOS_MAG_VAR`) only for the runway sketch. The function never places a phone call and never sends the key anywhere but atisrelay.com.
 16. **No secrets in the repo.** Netlify tokens and other credentials belong in a secure credential store. Never put them in code, commits, or docs.
+17. **Browser tests (`tests/browser/`).** Run them only on command (`npm run test:browser`); nothing schedules them. Keep them out of `npm test` and the root `package.json` dependencies, so Netlify's build stays offline and installs nothing. Never save ATIS Relay replies as fixtures (no archive, rule 13); use made-up replies in the same shape.
 
 ## Versioning
 

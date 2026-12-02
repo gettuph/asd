@@ -1,0 +1,13 @@
+{
+  "name": "asd-browser-tests",
+  "private": true,
+  "description": "Browser tests for the Aviation Situation Dashboard (Playwright). Run on command only; kept out of the root package so Netlify's build installs nothing.",
+  "scripts": {
+    "test": "node --test *.test.js",
+    "capture": "node capture-fixtures.js"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  },
+  "engines": { "node": ">=20" }
+}

@@ -10,6 +10,40 @@ npm run test:unit      # node --test tests/*.test.js
 
 Requires Node 20+. No dependencies to install.
 
+## Browser tests (`npm run test:browser`)
+
+Run on command only. They open the dashboard in headless Chrome (Playwright) with every request answered from saved data, so they need no internet once set up. They live in `tests/browser/` with their own `package.json`, so the root package (and Netlify's build) still installs nothing.
+
+One-time setup (downloads Playwright and its Chrome, about 130 MB):
+
+```sh
+cd tests/browser
+npm install
+npx playwright install chromium
+```
+
+Then, from the repo root:
+
+```sh
+npm run test:browser          # or: cd tests/browser && npm test
+```
+
+It takes about a minute and checks:
+
+1. The page loads with no console or page errors, and makes no request the tests don't know about.
+2. 17 airport cards: 5 on the ≤ 35 mi tab (1G0 first, then KTOL, KTDZ, KFDY, KDUH), 5 on the next, 7 on the last; every METAR card shows its raw METAR.
+3. Outage banner: hidden with good data; shown when the METAR proxy fails (from the first load, or later), with each card keeping its last good METAR; hidden again when METARs return.
+4. An open TAF or Runway winds `<details>` stays open through a re-render, and a closed one stays closed.
+5. Briefing View at 1920×1080, 2560×1440, and 3840×2160: four panes, inside the screen, no overlaps, nothing scrolls.
+6. No CAVU video, iframe, or request, and no autoplaying media, until someone clicks.
+7. The disclaimer (word for word) on the page and in the Briefing View, and ATIS Relay's notice and "Data: ATIS Relay" link on the 1G0 card.
+
+**Saved data.** `tests/browser/fixtures/capture.json` holds one real page load's data (AWC, NWS alerts, TFRs, FAA runway and SUA layers, Open-Meteo), and the page clock is fixed at that capture time. Nothing from ATIS Relay is saved, because its terms forbid keeping an archive; `harness.js` makes up a 1G0 AWOS reply in the same shape. Images get a placeholder. If the app starts calling a new data address, test 1 fails with "no saved fixture"; refresh the data from the live site with:
+
+```sh
+cd tests/browser && npm run capture        # or: npm run capture -- <preview link>
+```
+
 ## Live-site check (`npm run smoke`)
 
 Run on command only. It isn't part of `npm test`, because it needs the internet and Netlify's build must stay offline.

@@ -27,10 +27,6 @@ Nothing right now.
 
   **When the FAA replies:** the owner enters the credentials through the secure credential form (never in chat or the repo) and they go in a Netlify environment variable. Read them only in a new Netlify function. Keep requests under 100 an hour (17 airports every 15 minutes is 68), cache about 15 minutes, and keep no archive. Follow whatever terms the FAA sends. Before building, propose the exact card wording, the sketch marking (how a closed or partly closed runway looks), and the version. The FAA plans to switch NOTAMs to the ICAO format around late 2027 or early 2028, so the closure filter will need a recheck then.
 
-## Testing (next layer, not built)
-
-- **Browser tests with Playwright** against saved AWC fixtures: no console errors, 17 cards (the 1G0 AWOS card plus 16 METAR cards), outage banner behaviour, open `<details>` surviving re-render, briefing view with no pane overlaps or scrolling at 1920×1080 / 2560×1440 / 3840×2160 (computers and classroom TVs only since v1.59), no CAVU iframe anywhere (it is a link since v1.42), disclaimers present.
-
 ## Shelved ideas
 
 - **NWS alerts in one call (shelved 2026-12-01).** Alerts currently make one call per airport (17 calls every 15 min, including 1G0). A single area or zone query would be cheaper, but matching alerts to airports by zone geometry is fragile. Only worth doing if NWS rate limits become a problem. Shelved by the owner because NWS rate limits haven't been a problem; revisit only if they are.

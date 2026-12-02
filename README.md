@@ -32,7 +32,7 @@ The in-app update banner still appears when a new version is released.
 - `netlify/functions/awos.js` — 1G0 AWOS relay (same key; latest station transcript, one cached copy per 5-minute bucket, never dials; `?audio=` redirects to the current report's recording)
 - `netlify.toml` — Netlify settings: publish `site/`, functions in `netlify/functions/`, `npm test` as the build command, skip deploys when nothing served changed
 - `scripts/deploy.py` — backup deploy: uploads `site/` and `netlify/functions/` to Netlify with the file-digest API (`--draft` for a preview)
-- `tests/`, `package.json` — static checks and unit tests (`tests/fixtures/` holds saved FAA runway footprints and sample ATIS Relay replies) (`npm test`, Node 20+, no dependencies). Run on demand and as Netlify's build command; nothing is scheduled. `tests/smoke.js` (`npm run smoke`) checks the live site on command; it needs the internet and isn't part of `npm test`.
+- `tests/`, `package.json` — static checks and unit tests (`tests/fixtures/` holds saved FAA runway footprints and sample ATIS Relay replies) (`npm test`, Node 20+, no dependencies). Run on demand and as Netlify's build command; nothing is scheduled. `tests/smoke.js` (`npm run smoke`) checks the live site on command; it needs the internet and isn't part of `npm test`. `tests/browser/` holds the Playwright browser tests (`npm run test:browser`, run on command; own `package.json`, one-time setup in `tests/README.md`).
 - `AGENTS.md`, `INTENT.md`, `SPEC.md`, `BACKLOG.md` — project docs for contributors and AI agents
 
 ## Deploy

@@ -6,7 +6,8 @@
     "test": "node tests/static-checks.js && node --test tests/*.test.js",
     "test:static": "node tests/static-checks.js",
     "test:unit": "node --test tests/*.test.js",
-    "smoke": "node tests/smoke.js"
+    "smoke": "node tests/smoke.js",
+    "test:browser": "cd tests/browser && npm test"
   },
   "engines": { "node": ">=20" }
 }
