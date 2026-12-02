@@ -110,6 +110,7 @@ Wood County's AWOS-3PT (120.725) isn't long-line disseminated. The owner's recei
 
 - **Last good report:** a reply with no transcript (ATIS Relay returns one only for the past hour) keeps the last report on the card; after 24 h it is dropped. Failed fetch: "Couldn't refresh 1G0 AWOS (reason). Showing the report received HHMMZ."; nothing yet: "Loading 1G0 AWOS…" or "1G0 AWOS unavailable right now (reason)."; no report: "No 1G0 AWOS report from the last hour."
 - **Stale:** at 75 minutes (same as METARs) the card says "This AWOS report is more than 75 minutes old and may be out of date." and the stale banner lists "1G0 AWOS ≥ 75 min old".
+- **Station** (owner's receive-only receiver; notes as of 2026-12-01): Raspberry Pi 5 running ATIS Relay host software v0.2.2 (https://github.com/torrey-systems/atis-relay-host), Diamond antenna, gain issue solved. Its upload token is a secret and never goes in the repo, chat, or docs. To force an upload, restart the recorder (`sudo systemctl restart atis-relay`, or Stop then Start in the app). ATIS Relay's API has no station-status read; the owner decided on 2026-12-01 not to pursue one, so the station line (item 7) stays inferred from report times. `atis_relay_dial` returns 404 for 1G0, and the card doesn't use it.
 
 ## 5. Charts tab
 
