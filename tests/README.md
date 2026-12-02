@@ -10,6 +10,23 @@ npm run test:unit      # node --test tests/*.test.js
 
 Requires Node 20+. No dependencies to install.
 
+## Live-site check (`npm run smoke`)
+
+Run on command only. It isn't part of `npm test`, because it needs the internet and Netlify's build must stay offline.
+
+```sh
+npm run smoke                                   # the live site
+npm run smoke -- https://<preview>--aert2800wx.netlify.app   # a deploy preview or other address
+```
+
+It checks:
+
+1. The live `version.txt`, `CURRENT_VERSION`, and `<title>` all match. It also warns if this checkout's `site/version.txt` is different (a change not released yet, a build still running, or a failed build).
+2. Every proxy in `site/_redirects` answers with JSON, using one sample request per rule, made the way the app makes it. A new rule without a sample in `tests/smoke.js` fails until one is added.
+3. The KTOL METAR is present, with a warning if it is 75 minutes old or more.
+
+Each line prints PASS, WARN, or FAIL. It exits 1 if anything failed. A 204 from a weather source is a warning: the source is up but had nothing to send.
+
 ## What is covered
 
 **`static-checks.js`** reads `site/index.html`, `site/_redirects`, `site/version.txt`, and `site/manifest.json` and verifies:

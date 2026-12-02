@@ -30,7 +30,6 @@ Nothing right now.
 ## Testing (next layer, not built)
 
 - **Browser tests with Playwright** against saved AWC fixtures: no console errors, 17 cards (the 1G0 AWOS card plus 16 METAR cards), outage banner behaviour, open `<details>` surviving re-render, briefing view with no pane overlaps or scrolling at 1920×1080 / 2560×1440 / 3840×2160 (computers and classroom TVs only since v1.59), no CAVU iframe anywhere (it is a link since v1.42), disclaimers present.
-- **Production smoke check** (run on command): live `version.txt` matches served `CURRENT_VERSION`; each `_redirects` proxy returns JSON; KTOL METAR present.
 
 ## Shelved ideas
 

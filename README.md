@@ -32,7 +32,7 @@ The in-app update banner still appears when a new version is released.
 - `netlify/functions/awos.js` — 1G0 AWOS relay (same key; latest station transcript, one cached copy per 5-minute bucket, never dials; `?audio=` redirects to the current report's recording)
 - `netlify.toml` — Netlify settings: publish `site/`, functions in `netlify/functions/`, `npm test` as the build command, skip deploys when nothing served changed
 - `scripts/deploy.py` — backup deploy: uploads `site/` and `netlify/functions/` to Netlify with the file-digest API (`--draft` for a preview)
-- `tests/`, `package.json` — static checks and unit tests (`tests/fixtures/` holds saved FAA runway footprints and sample ATIS Relay replies) (`npm test`, Node 20+, no dependencies). Run on demand and as Netlify's build command; nothing is scheduled.
+- `tests/`, `package.json` — static checks and unit tests (`tests/fixtures/` holds saved FAA runway footprints and sample ATIS Relay replies) (`npm test`, Node 20+, no dependencies). Run on demand and as Netlify's build command; nothing is scheduled. `tests/smoke.js` (`npm run smoke`) checks the live site on command; it needs the internet and isn't part of `npm test`.
 - `AGENTS.md`, `INTENT.md`, `SPEC.md`, `BACKLOG.md` — project docs for contributors and AI agents
 
 ## Deploy
@@ -42,6 +42,7 @@ Static site, no build step. Netlify is linked to this repo: **a push to `main` d
 npm test                      # run locally first
 git push origin main          # deploys
 curl -s https://aert2800wx.netlify.app/version.txt
+npm run smoke                 # optional: full live-site check (version, proxies, KTOL METAR)
 ```
 
 For a preview, open a pull request against `main`; Netlify posts a deploy-preview link on it.
