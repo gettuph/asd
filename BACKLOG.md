@@ -6,7 +6,7 @@ Ideas and open items that are not yet built. Nothing here should be built until 
 
 Items the owner has said yes to that aren't built yet. Move an item here when it's approved; remove it when it ships.
 
-- **Link Netlify to GitHub (`gettuph/asd`) for automatic deploys (approved 2026-11-27).** Connect Netlify (`aert2800wx`) directly to `gettuph/asd` (`main`) so pushing to GitHub publishes `site/` and `netlify/functions/` automatically without needing `scripts/deploy.py` or a separate Netlify API token for AI tools. Settings in Netlify (Site configuration → Build & deploy → Link repository): Publish directory `site`, Functions directory `netlify/functions`, Build command blank. Optional: add an ignore-builds rule so doc-only commits don't trigger a deploy. After linking, update `AGENTS.md` and `README.md` to reflect the Git-driven deploy workflow (run `npm test`, push to `main` or a preview branch, verify live `version.txt`).
+Nothing right now.
 
 ## Needs a decision
 

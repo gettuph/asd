@@ -1,6 +1,6 @@
 # Tests
 
-Run on demand; nothing is scheduled and there is no CI workflow.
+Run on demand, and Netlify runs them as the build command on every deploy (`netlify.toml`): a failing test blocks the deploy. Nothing else is scheduled and there is no other CI. Keep them offline (saved fixtures only).
 
 ```sh
 npm test               # static checks, then unit tests

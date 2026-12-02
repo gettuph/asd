@@ -12,8 +12,8 @@ Read `INTENT.md` (why it exists and what to protect), `SPEC.md` (what it does), 
   - `version.txt`: current version.
   - `manifest.json` and the icons.
 - `netlify/functions/` holds server-side Netlify Functions (currently `atis.js`, the D-ATIS relay, and `awos.js`, the 1G0 AWOS relay). Every deploy uploads them with `site/`; a deploy without them would remove them from the live site.
-- Repo root holds the docs (`AGENTS.md`, `INTENT.md`, `SPEC.md`, `BACKLOG.md`, `README.md`), `tests/`, `package.json`, and `scripts/deploy.py`. Don't put served files at the root or docs inside `site/`.
-- Hosted at https://aert2800wx.netlify.app (Netlify site `aert2800wx`).
+- Repo root holds the docs (`AGENTS.md`, `INTENT.md`, `SPEC.md`, `BACKLOG.md`, `README.md`), `tests/`, `package.json`, `netlify.toml`, and `scripts/deploy.py`. Don't put served files at the root or docs inside `site/`.
+- Hosted at https://aert2800wx.netlify.app (Netlify site `aert2800wx`). Since 2026-12-01 the site is linked to `gettuph/asd`: a push to `main` is the deploy. `netlify.toml` sets the publish and functions folders, runs `npm test` as the build command, and skips the deploy when nothing in `site/`, `netlify/`, or `netlify.toml` changed.
 
 ## Working with the owner
 
@@ -64,20 +64,23 @@ Read `INTENT.md` (why it exists and what to protect), `SPEC.md` (what it does), 
 ## Change workflow (required for every change)
 
 1. Make the edit in `site/index.html`, along with `site/_redirects` and `site/version.txt` if needed.
-2. Run `npm test` (static checks + unit tests, see `tests/README.md`). Fix failures before deploying. Add a test when you fix a parsing or math bug. Tests run only on command; do not add CI or schedules unless the owner asks.
-3. Test locally or on a Netlify draft deploy. There should be no console errors, METARs and TAFs should load, and every tab should render.
+2. Run `npm test` (static checks + unit tests, see `tests/README.md`). Fix failures before pushing. Add a test when you fix a parsing or math bug. Tests run on command and as Netlify's build command (owner's choice, 2026-12-01), so a failing test blocks the deploy. Don't add other CI or schedules unless the owner asks. Keep the tests offline (saved fixtures only); Netlify's build must not depend on outside services.
+3. Test locally or on a preview: open a pull request against `main` and Netlify builds a deploy preview with its own link (`scripts/deploy.py --draft` also still works). There should be no console errors, METARs and TAFs should load, and every tab should render.
 4. Check the layout on a phone, iPad portrait and landscape, desktop, and a 1920×1080 projector.
-5. **Deploy to Netlify** production with `scripts/deploy.py` (uploads `site/`; see `README.md`), then confirm the live `version.txt` shows the new version.
-6. **Update the relevant docs** to match what shipped:
+5. **Update the relevant docs** in the same commit as the change:
    - `SPEC.md`: what the app does now, including the version number at the top.
    - `BACKLOG.md`: remove items that shipped and add new ideas or open questions.
    - `INTENT.md`: new lasting decisions or principles.
    - `AGENTS.md`: new rules or lessons learned.
    - `README.md`: if the file list or deploy steps changed.
-7. **Commit and push to GitHub** (`gettuph/asd`, branch `main`) with a message that names the version, for example "v1.31: Larger TAF text in briefing view".
-8. Big visual features should be self-contained so they can be rolled back in one deploy.
+6. **Commit and push (or merge) to `main`** on `gettuph/asd` with a message that names the version, for example "v1.31: Larger TAF text in briefing view". The push is the deploy: Netlify runs `npm test` and publishes `site/` and `netlify/functions/`.
+7. **Confirm the deploy:** check that the Netlify deploy for that commit is `ready` and that the live `version.txt` shows the new version.
+8. **If the Netlify build fails,** the previous version stays live and `main` is ahead of the site. Fix it right away with a new commit, or revert, and tell the owner. Don't leave `main` and the live site out of step.
+9. Big visual features should be self-contained so they can be rolled back in one deploy.
 
-The GitHub repo must always match what is live on Netlify. If a deploy fails, don't commit it as shipped.
+`main` on GitHub must match what is live on Netlify, except for the few minutes a build takes or while a failed build is being fixed. Docs-only and tests-only commits don't deploy and don't get a version bump.
+
+**Backup deploy:** if Git deploys are down, `scripts/deploy.py` still uploads `site/` and `netlify/functions/` directly (see `README.md`). Push the same commit to `main` right after, so GitHub matches the live site.
 
 ## Known external issues (not bugs)
 
