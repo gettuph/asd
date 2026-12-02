@@ -14,7 +14,7 @@ Nothing right now.
 
 ## Fixes and cleanup
 
-- **NWS alerts in one call.** Alerts currently make one call per airport (17 calls every 15 min, including 1G0). A single area or zone query would be cheaper, but matching alerts to airports by zone geometry is fragile. Only worth doing if NWS rate limits become a problem.
+Nothing right now.
 
 ## Waiting on outside changes
 
@@ -37,7 +37,7 @@ Nothing right now.
 
 ## Shelved ideas
 
-Nothing right now.
+- **NWS alerts in one call (shelved 2026-12-01).** Alerts currently make one call per airport (17 calls every 15 min, including 1G0). A single area or zone query would be cheaper, but matching alerts to airports by zone geometry is fragile. Only worth doing if NWS rate limits become a problem. Shelved by the owner because NWS rate limits haven't been a problem; revisit only if they are.
 
 ## Ideas offered but not chosen
 
