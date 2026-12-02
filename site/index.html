@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.62</title>
+  <title>Aviation Situation Dashboard v1.63</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -499,7 +499,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.62&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.63&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1523,7 +1523,8 @@
       const visGrp = vis.missing ? "////SM" : vis.less ? `M${vis.txt}SM` : `${vis.txt}SM`;
       const skyGrp = sky.missing ? "///" : sky.clouds.map(c => c.cover === "CLR" ? "CLR" : c.cover + z3(Math.round(c.base / 100))).join(" ");
       const d = obsMs ? new Date(obsMs) : null;
-      const raw = [AWOS_ICAO, d ? `${z2(d.getUTCDate())}${z2(d.getUTCHours())}${z2(d.getUTCMinutes())}Z` : null, "AUTO", windGrp, visGrp, wx.join(" ") || null, skyGrp,
+      // No "AUTO" after the time: the transcript doesn't say it (v1.63)
+      const raw = [AWOS_ICAO, d ? `${z2(d.getUTCDate())}${z2(d.getUTCHours())}${z2(d.getUTCMinutes())}Z` : null, windGrp, visGrp, wx.join(" ") || null, skyGrp,
         `${tt(temp.v)}/${tt(dewp.v)}`, alt.missing ? "A////" : `A${Math.round(alt.v * 100)}`, rmk.length ? "RMK " + rmk.join(" ") : null].filter(Boolean).join(" ");
       const visib = vis.missing ? null : vis.less ? vis.v : vis.v >= 10 ? "10+" : vis.v;
       const clouds = sky.missing ? null : sky.clouds;
@@ -1713,7 +1714,7 @@
     }
     // Station line (v1.56; pip v1.58): "Station: last report 2245Z" and a coloured pip for the report's age:
     // green 0–30 min, yellow 31–74, red 75+ (then "— may be offline"). An inference from report times only:
-    // ATIS Relay has no station-status field (BACKLOG: 1G0 station status).
+    // ATIS Relay has no station-status field (the owner chose not to pursue one, 2026-12-01).
     function awosStationLine(now = Date.now()) {
       const g = awosShown();
       if (g && g.ms) {
@@ -2733,7 +2734,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.62";
+    const CURRENT_VERSION = "v1.63";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());

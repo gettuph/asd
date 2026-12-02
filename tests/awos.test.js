@@ -13,10 +13,10 @@ const GARBLED = 'Wood County airport automated weather. Wind 200 at wind. Temper
 const APT = () => x.AIRPORTS.find(a => a.icao === '1G0');
 
 test('real station reports decode to a METAR-style line', () => {
-  assert.equal(P(REAL_2057).rawOb, '1G0 012057Z AUTO 15005KT 10SM CLR 06/01 A3020');
-  assert.equal(P(REAL_2140, Date.parse('2026-12-01T21:40:37Z')).rawOb, '1G0 012140Z AUTO 13003KT 10SM CLR 06/02 A3019');
+  assert.equal(P(REAL_2057).rawOb, '1G0 012057Z 15005KT 10SM CLR 06/01 A3020');
+  assert.equal(P(REAL_2140, Date.parse('2026-12-01T21:40:37Z')).rawOb, '1G0 012140Z 13003KT 10SM CLR 06/02 A3019');
   assert.equal(P('Wood County Airport automated weather observation 0041 Z. Wind 240 at 8. Visibility 10. Ceiling 4100 overcast. Temperature 5, dew point 1. Altimeter 3021.', Date.parse('2026-12-01T00:41:00Z')).rawOb,
-    '1G0 010041Z AUTO 24008KT 10SM OVC041 05/01 A3021');
+    '1G0 010041Z 24008KT 10SM OVC041 05/01 A3021');
 });
 
 test('decoded fields match what the METAR cards use', () => {
@@ -94,7 +94,7 @@ test('temperature and dew point below zero; spoken numbers', () => {
   assert.equal(m.temp, -2); assert.equal(m.dewp, -3); assert.match(m.rawOb, / M02\/M03 A2992$/);
   assert.equal(P('wind calm visibility 10 clear below 12000 temperature -2 dew point -3 altimeter 2992').temp, -2);
   const w = P('wind two seven zero at one five. visibility one zero. ceiling four thousand one hundred overcast. temperature one two, dew point zero five. altimeter two niner niner two.');
-  assert.equal(w.rawOb.replace(/^1G0 \d{6}Z /, ''), 'AUTO 27015KT 10SM OVC041 12/05 A2992');
+  assert.equal(w.rawOb.replace(/^1G0 \d{6}Z /, ''), '27015KT 10SM OVC041 12/05 A2992');
   assert.equal(awosNormalize('clear below one two thousand').trim(), 'clear below 12000');
   assert.equal(awosNormalize('2 thousand 500 overcast').trim(), '2500 overcast');
   assert.equal(awosNormalize('ceiling one two thousand, four thousand one hundred').trim(), 'ceiling 12000 4100');
@@ -118,7 +118,7 @@ test('present weather, thunderstorm, lightning', () => {
 test('missing sensors read cleanly as missing', () => {
   const m = P('wind missing. visibility missing. sky condition missing. temperature missing. dew point missing. altimeter 3010.');
   assert.ok(m);
-  assert.equal(m.rawOb.replace(/^1G0 \d{6}Z /, ''), 'AUTO /////KT ////SM /// ///// A3010');
+  assert.equal(m.rawOb.replace(/^1G0 \d{6}Z /, ''), '/////KT ////SM /// ///// A3010');
   assert.equal(m.fltCat, null, 'no category without visibility and sky');
   assert.equal(awosWindText(m), 'Wind missing');
 });
@@ -155,7 +155,7 @@ test('card: transcript as received, labelled METAR-style line, decoded grid, not
   const frame = html.slice(html.indexOf('awos-frame'), html.indexOf('</div><details'));
   assert.match(frame, /<div class="awos-text">[^<]*<\/div><div class="atis-notice awos-notice">⚠️ Unofficial\. Not for operational use\. Confirm on frequency\.<\/div><div class="atis-foot awos-foot"><span>Data: <a href="https:\/\/atisrelay\.com"[^>]*>ATIS Relay<\/a> · Station: last report \d{4}Z <span class="awos-pip pip-green"[^>]*><\/span><\/span><\/div>$/);
   assert.equal((html.match(/Unofficial\. Not for operational use/g) || []).length, 1, 'notice shown once');
-  assert.match(html, /1G0 \d{6}Z AUTO 15005KT 10SM CLR 06\/01 A3020/, 'report time comes from ATIS Relay\'s valid time');
+  assert.match(html, /1G0 \d{6}Z 15005KT 10SM CLR 06\/01 A3020/, 'report time comes from ATIS Relay\'s valid time');
   assert.ok(html.includes('150° magnetic at 5 kt'));
   assert.ok(html.includes('Clear below 12,000 ft'));
   assert.ok(html.includes('30.20&quot; Hg') || html.includes('30.20" Hg'));
@@ -280,7 +280,7 @@ test('briefing view 1G0 pane: badge + label + METAR-style line + decoded fields;
   const d = reply();
   x.setAwosState({ latest: d, good: d });
   const { body, foot } = ctx.briefAwosHtml();
-  assert.match(body, /<div class="awos-brief-top"><span class="cat-badge cat-VFR"[^>]*>VFR<\/span><span class="awos-label">Transcribed from AWOS — may contain errors<\/span><\/div><div class="raw-metar">1G0 \d{6}Z AUTO 15005KT 10SM CLR 06\/01 A3020<\/div>/);
+  assert.match(body, /<div class="awos-brief-top"><span class="cat-badge cat-VFR"[^>]*>VFR<\/span><span class="awos-label">Transcribed from AWOS — may contain errors<\/span><\/div><div class="raw-metar">1G0 \d{6}Z 15005KT 10SM CLR 06\/01 A3020<\/div>/);
   assert.match(body, /150° magnetic at 5 kt/);
   assert.match(body, /Altimeter unverified\. METAR unavailable\./, 'ATIS Relay warnings are shown');
   assert.ok(foot.includes('⚠️ Unofficial. Not for operational use. Confirm on frequency.'));
@@ -297,7 +297,7 @@ test('briefing view 1G0 pane: badge + label + METAR-style line + decoded fields;
 test('sky abbreviations SCT/BKN/OVC/FEW, and a cloud height right after the visibility', () => {
   const real = 'Altimeter unverified. METAR unavailable. WOOD COUNTY AIRPORT AWOS, 2319 Z, weather, wind, 130 at 4, visibility 10, 11 thousand, SCT, temperature 5,, dew point 2, altimeter 3020.';
   const m = P(real, Date.parse('2026-12-01T23:19:00Z'));
-  assert.equal(m.rawOb, '1G0 012319Z AUTO 13004KT 10SM SCT110 05/02 A3020');
+  assert.equal(m.rawOb, '1G0 012319Z 13004KT 10SM SCT110 05/02 A3020');
   assert.equal(ctx.skyDesc(m.clouds), 'Scattered at 11000 ft');
   const s = t => P(`wind calm visibility 10 ${t} temperature 5 dew point 2 altimeter 3020`);
   assert.match(s('4100 BKN').rawOb, / BKN041 /);
@@ -314,4 +314,11 @@ test('play button shows a green play icon, and a green pause icon while playing'
   const idle = ctx.awosPlayHtml('77');
   assert.match(idle, /<button[^>]*data-awos-play="77"[^>]*><svg class="awos-ico awos-ico-play"[^>]*aria-hidden="true"[^>]*><rect width="24" height="24" rx="5" fill="#22a447"\/>.*<\/svg><span>Play AWOS Recording<\/span><\/button>/);
   assert.doesNotMatch(idle, /awos-ico-pause/);
+});
+
+// v1.63: no "AUTO" in the METAR-style line; the transcript never says it
+test('METAR-style line has no AUTO (it is not in the transcript)', () => {
+  const m = P('1G0 AWOS, 2319 Z, wind 130 at 4, visibility 10, clear below 12000, temperature 5, dew point 2, altimeter 3020', Date.parse('2026-12-01T23:19:00Z'));
+  assert.equal(m.rawOb, '1G0 012319Z 13004KT 10SM CLR 05/02 A3020');
+  assert.doesNotMatch(m.rawOb, /AUTO/);
 });
