@@ -10,7 +10,7 @@ Nothing right now.
 
 ## Needs a decision
 
-Nothing right now.
+Make a 1G0 "weather station" view including the data from the 1G0 card on the main dashboard. The runway/wind diagram superimposed on a wind speed and direction dial. 
 
 ## Fixes and cleanup
 
