@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.63** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.64** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -46,7 +46,8 @@ There are 17 airports in three distance groups. Each has ICAO code (FAA ID for 1
 - **Header:** ASD icon (since v1.46 the same artwork as the home-screen icon: `icon-72.png`, with `icon-108.png` for 3× screens, scaled from `icon-512.png`). Browser tab: `favicon.svg` (with `icon-32.png` as the PNG fallback) is a simplified version of the same icon since v1.47 — blue rounded square, sun, green radar sweep, white airplane — so it reads at 16–32 px. Since v1.48 there is also a `favicon.ico` (16/32/48, same design), because without one Netlify serves its own default icon at `/favicon.ico` and some browsers (Safari) use it; all three tab-icon links carry `?v=148` so browsers refetch — bump it whenever the tab icon changes.), title, and version. The clock line shows 12-hour local, 24-hour local, and Zulu time, followed by `BG ↑hi° ↓lo°`.
   - Clock colons blink once a second instead of showing running seconds, so the layout doesn't shift.
   - 24-hour time uses `hourCycle: 'h23'`, so midnight shows 00:xx.
-  - Controls, left to right: airport lookup box + Go (dimmed; collapses to a dimmed magnifier icon below 700 px), briefing view (dimmed), fullscreen (dimmed, hidden if the browser doesn't support it), light/dark toggle, and refresh.
+  - Below 400 px wide the header padding and the gap between controls shrink (v1.64) so the station button fits a 360 px phone.
+  - Controls, left to right: airport lookup box + Go (dimmed; collapses to a dimmed magnifier icon below 700 px), briefing view (dimmed), 1G0 Weather Station (dimmed compass icon, v1.64), fullscreen (dimmed, hidden if the browser doesn't support it), light/dark toggle, and refresh.
 - **Tabs, in order:** Airports, Charts, Region, ADS-B. At 1024 px and wider, Airports, Charts, and Region show as three equal columns. **Desktop** (1024 px+ with a mouse or trackpad: `(hover: hover) and (pointer: fine)`, v1.50): the ADS-B map is not on the page; a "Live ADS-B Traffic" tile at the bottom of the Region column opens it in the media modal. **Tablets** 1024 px+ (touch, e.g. iPad landscape): ADS-B below the columns at 3/4 width, centered, so the strips on either side can still scroll the page (the map captures the wheel). An iPad used with a trackpad may count as desktop.
 - **Banners, at the top as needed:** new version available, METAR outage, stale data, and TFR.
 
@@ -194,6 +195,25 @@ The header theme is based only on the KTOL METAR body, before `RMK`.
 - **Text size:** the raw METAR and the TAF always use the same size, scaled with viewport width: about 34 px on a 1920-wide display (`clamp(22px, 1.75vw, 36px)`), 20 px on an iPad in landscape, 16 px on a phone. Decoded METAR fields are one step smaller (about 27 px at 1920).
 - **Row heights (1400 px and wider):** the 1G0 AWOS row sizes to its content up to 58 vh and the TAF row takes the rest (`grid-template-rows: fit-content(58vh) minmax(0,1fr)`). A typical 3-line METAR and a 7-period TAF both fit at 1080p without scrolling; an unusually long METAR borrows height from the TAF, which then scrolls. Panes scroll instead of clipping.
 - **Images:** positioned absolutely inside their panes so Safari can't overflow the grid. Grid tracks use a minimum of 0.
+
+## 9b. 1G0 Weather Station (full screen, v1.64)
+
+- Opened by the dimmed compass icon to the right of the briefing view icon. Closes with ×, Escape, or the icon. The icon goes to full brightness while the view is open.
+- Top warning, verbatim, as in the briefing view. Title "1G0 Weather Station", local and Zulu clock.
+- **Who it's for (owner, v1.64):** computers, classroom displays (1920×1080, 2560×1440, 4K), tablets, and phones.
+- **Data:** the same 1G0 AWOS report as the card (`awosShown`). It adds no requests. It re-renders when the AWOS refreshes, when the recording's play state changes, and every 30 s for the report age.
+- **Wind pane** (header "Wind" / "Magnetic"):
+  - Wind in large numbers above the dial, as broadcast: e.g. `240° MAG 16 KT G24 KT`, `VRB 4 KT`, `CALM`, or `—` when the transcript didn't decode. A broadcast "variable between" range shows under the numbers ("Varying 210°–270° magnetic").
+  - **Dial, magnetic north up (owner, v1.64):** ticks every 10°, numerals N 3 6 E 12 15 S 21 24 W 30 33. A blue pointer on the ring at the broadcast (magnetic) direction; the variable range as a band on the ring. No pointer for calm, variable, missing, or undecoded wind.
+  - The card's runway drawing (FAA footprints, or headings if the footprints are unavailable) sits inside the dial, turned 7° clockwise (`STN_ROT = -AWOS_MAG_VAR`) so it lines up with magnetic north, at 85% of its size so the labels have room. So 10/28 (true 090.8°) draws at about 098°, and 18/36 (true 179.4°) at about 186°. The center arrow, Headwind/Tailwind and XW labels, and green favored-end pill are the card's; components still use the true wind against the true runway headings, so the numbers match the card. Labels stay inside the numerals (`layoutLabels` with an `area`).
+  - Caption: "FAA runway footprints · magnetic north up" (with the card's calm/variable note when it applies).
+  - Stale (older than 75 min): the numbers and dial dim and the stale warning shows under the numbers.
+- **1G0 AWOS pane** (header "1G0 AWOS" with report time and age): category badge, NWS alert badges, "Transcribed from AWOS — may contain errors", the METAR-style line, decoded fields, ATIS Relay's warnings, refresh error, stale warning, other ATIS Relay messages, and the transcript with Play AWOS Recording (same button and state as the card; nothing plays until it's pressed).
+- **Footer** (never scrolls away): "⚠️ Unofficial. Not for operational use. Confirm on frequency." and "Data: ATIS Relay · Station: last report HHMMZ" with the age pip, the status unless it is "ready", and "Marked official by ATIS Relay" only if the reply says so.
+- **Layouts:**
+  - Landscape 900 px and wider: wind pane and AWOS pane side by side (1.15 : 1); the dial fills the rest of the pane height. Checked at 1366×768, 1920×1080, 2560×1440, 3840×2160 with nothing scrolling.
+  - Portrait (any width) or under 900 px: one scrolling column, wind first, square dial up to 68 vh. Checked at 820×1180 (iPad) and 390×844 (phone).
+- The SVG is positioned absolutely inside a sized box (Safari). Pull-to-refresh is blocked inside the view.
 
 ## 9a. Airport lookup (modal)
 

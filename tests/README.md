@@ -37,6 +37,10 @@ It takes about a minute and checks:
 5. Briefing View at 1920×1080, 2560×1440, and 3840×2160: four panes, inside the screen, no overlaps, nothing scrolls.
 6. No CAVU video, iframe, or request, and no autoplaying media, until someone clicks.
 7. The disclaimer (word for word) on the page and in the Briefing View, and ATIS Relay's notice and "Data: ATIS Relay" link on the 1G0 card.
+8. 1G0 Weather Station at 1920×1080, 2560×1440, and 3840×2160: dial and AWOS side by side, numbers above the dial, inside the screen, nothing scrolls; Escape closes it and the header icon dims again.
+9. 1G0 Weather Station: disclaimer first (word for word), ATIS Relay notice and link, wind in magnetic numbers, Play AWOS Recording button, nothing playing, and opening the view makes no requests.
+10. 1G0 Weather Station at 390×844 and 820×1180 (portrait): one column, wind pane first, square dial, no sideways scroll, footer on screen.
+11. The header fits a 360 px phone with the station button.
 
 **Saved data.** `tests/browser/fixtures/capture.json` holds one real page load's data (AWC, NWS alerts, TFRs, FAA runway and SUA layers, Open-Meteo), and the page clock is fixed at that capture time. Nothing from ATIS Relay is saved, because its terms forbid keeping an archive; `harness.js` makes up a 1G0 AWOS reply in the same shape. Images get a placeholder. If the app starts calling a new data address, test 1 fails with "no saved fixture"; refresh the data from the live site with:
 
@@ -69,7 +73,8 @@ Each line prints PASS, WARN, or FAIL. It exits 1 if anything failed. A 204 from 
 - both safety disclaimers are present word for word, and the briefing view's is first;
 - removed features stay removed (classroom tips, sky flash, callouts, NOTAM links);
 - no autoplay: no CAVU iframe in static HTML, no ATC Brief tab or pre-duty panel, the CAVU tile sits under PIREPs in the Region tab and opens the media modal (modifier-click opens a new tab); the media modal has no iframe in its markup, empties its body on close, closes on Escape, and blocks pull-to-refresh;
-- header control order and dimming;
+- header control order and dimming (lookup, briefing, 1G0 Weather Station, fullscreen);
+- 1G0 Weather Station: disclaimer first, footer has the ATIS Relay notice and link and shows `call_status` unless "ready", dial is magnetic (`STN_ROT = -AWOS_MAG_VAR`), no fetch and no `.play()` in its code, closes on Escape, blocks pull-to-refresh;
 - Mobile Safari rules (no sticky+overflow on `.header`, briefing images absolutely positioned, zero-minimum grid tracks, `max-content` rows);
 - weather detection splits at ` RMK `; no `rawBody` typo;
 - every `getElementById` target exists in the HTML (or is in the known dynamic list);
@@ -89,6 +94,7 @@ Each line prints PASS, WARN, or FAIL. It exits 1 if anything failed. A 204 from 
 - `geo.test.js` — haversine, point-in-polygon, distance to polygon edge, `AIRPORTS` table.
 - `header-weather.test.js` — rain/snow/lightning detection from the METAR body only.
 - `function-atis.test.js` — the D-ATIS Netlify Function with a fake `fetch` (no network): key only in the header and never in the response, User-Agent, allow-list, missing key, field pass-through, ≤24 h CDN cache, 429 back-off, warm-instance reuse, time bucket (current ±1 served and cached 600 s; others refused with no upstream call), server-side Refresh lockout. Fixture: `fixtures/atis_kdtw.json`.
+- `station.test.js` — 1G0 Weather Station (v1.64): magnetic-up dial (10/28 at about 098°, 18/36 at about 186°, numerals), wind pointer at the broadcast direction, components from true wind (same as the card), no pointer/arrow/components for null, calm, or variable, labels inside the numerals, the large-number readout, footer notice and attribution.
 - `misc.test.js` — D-ATIS panel (notice, attribution, letters, escaping, stale and failed-refresh messages, `atisIssued`, Refresh button lockout; `checkStaleMETARs` refreshes instead of showing the banner when our copy is old), winds aloft (`interpWindsAloft` height/vector interpolation, below-ground levels, L&V; `parseWindsAloft` on a saved Open-Meteo reply, `fixtures/openmeteo_winds.json`; `windsAloftUrl`), midnight clock, DST abbreviation, NWS alert table, proxy map, top-level entry points, `normalizeIcao`, `metarDetailHtml`.
 
 ## Adding a test

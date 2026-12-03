@@ -168,3 +168,85 @@ test('disclaimers and ATIS Relay attribution are present, word for word', async 
     assert.ok(brief.includes(ATIS_NOTICE), 'ATIS Relay notice in the briefing view');
   } finally { await d.close(); }
 });
+
+// v1.64 1G0 Weather Station view
+const stationParts = page => page.$$eval('#stationModal .stn-pane, #stationModal .stn-dialbox, #stationModal .stn-readout, #stationFoot, #stationModal .stn-disc', els => els.map(e => {
+  const r = e.getBoundingClientRect(); const pb = e.querySelector(':scope > .stn-pb');
+  return { name: e.id || e.className, x: r.x, y: r.y, w: r.width, h: r.height, scroll: pb ? pb.scrollHeight - pb.clientHeight : 0 };
+}));
+for (const [w, h] of [[1920, 1080], [2560, 1440], [3840, 2160]]) {
+  test(`1G0 weather station at ${w}×${h}: dial and AWOS side by side, inside the screen, nothing scrolls`, async () => {
+    const d = await openDashboard({ width: w, height: h });
+    try {
+      await d.page.click('#stationBtn');
+      await d.page.waitForFunction(() => /1G0/.test(document.getElementById('stationInfo').textContent) && document.querySelector('#stationWind svg.stn-dial'));
+      const parts = await stationParts(d.page);
+      for (const p of parts) {
+        assert.ok(p.w > 20 && p.h > 10, `${p.name} is visible`);
+        assert.ok(p.x >= 0 && p.y >= 0 && p.x + p.w <= w + 1 && p.y + p.h <= h + 1, `${p.name} inside the screen`);
+        assert.ok(p.scroll <= 1, `${p.name} scrolls by ${p.scroll}px`);
+      }
+      const [wind, info] = parts.filter(p => /stn-pane/.test(p.name));
+      assert.ok(wind.x + wind.w <= info.x + 1, 'wind pane left of the AWOS pane');
+      const dial = parts.find(p => /stn-dialbox/.test(p.name)), num = parts.find(p => /stn-readout/.test(p.name));
+      assert.ok(num.y + num.h <= dial.y + 1, 'numbers above the dial');
+      assert.ok(dial.h > h * 0.5, `dial is large (${Math.round(dial.h)}px)`);
+      assert.equal(await d.page.$eval('#stationBtn', b => b.style.opacity), '1');
+      await d.page.keyboard.press('Escape');
+      assert.equal(await d.page.$eval('#stationModal', m => m.classList.contains('active')), false, 'Escape closes it');
+      assert.equal(await d.page.$eval('#stationBtn', b => b.style.opacity), '0.55');
+      assert.deepEqual(d.state.errors, []);
+      assert.deepEqual(d.state.unexpected, []);
+    } finally { await d.close(); }
+  });
+}
+
+test('1G0 weather station: disclaimer, ATIS Relay notice and link, Play button, no autoplay, no new requests', async () => {
+  const d = await openDashboard();
+  try {
+    await d.page.waitForFunction(() => awosGood);
+    const reqs = [];
+    d.page.on('request', r => reqs.push(r.url()));
+    await d.page.click('#stationBtn');
+    await d.page.waitForTimeout(400);
+    const txt = await d.page.$eval('#stationModal', m => m.innerText);
+    assert.ok(txt.startsWith(DISCLAIMER), 'disclaimer first, word for word');
+    assert.ok(txt.includes(ATIS_NOTICE), 'ATIS Relay notice');
+    assert.ok(await d.page.$('#stationFoot a[href="https://atisrelay.com"]'), '"Data: ATIS Relay" link');
+    assert.match(txt, /1G0 Weather Station/);
+    assert.match(txt, /\d{3}° ?MAG/, 'wind in large numbers, magnetic');
+    assert.match(txt, /magnetic north up/);
+    assert.ok(await d.page.$('#stationInfo [data-awos-play]'), 'Play AWOS Recording button');
+    assert.equal(await d.page.$eval('#awosAudio', a => a.paused), true, 'recording not playing');
+    assert.deepEqual(reqs, [], 'opening the view requests nothing');
+  } finally { await d.close(); }
+});
+
+for (const [w, h] of [[390, 844], [820, 1180]]) {
+  test(`1G0 weather station at ${w}×${h} (portrait): one scrolling column, dial first, nothing sideways`, async () => {
+    const d = await openDashboard({ width: w, height: h });
+    try {
+      await d.page.click('#stationBtn');
+      await d.page.waitForFunction(() => document.querySelector('#stationWind svg.stn-dial'));
+      const parts = await stationParts(d.page);
+      const [wind, info] = parts.filter(p => /stn-pane/.test(p.name));
+      assert.ok(info.y >= wind.y + wind.h - 1, 'AWOS pane below the wind pane');
+      const dial = parts.find(p => /stn-dialbox/.test(p.name));
+      assert.ok(Math.abs(dial.w - dial.h) <= 2, 'square dial');
+      assert.ok(dial.x >= 0 && dial.x + dial.w <= w + 1, 'dial inside the screen width');
+      const side = await d.page.evaluate(() => { const g = document.querySelector('.stn-grid'); return [g.scrollWidth - g.clientWidth, document.documentElement.scrollWidth - innerWidth]; });
+      assert.deepEqual(side, [0, 0], 'no sideways scroll');
+      const foot = parts.find(p => p.name === 'stationFoot');
+      assert.ok(foot.y + foot.h <= h + 1, 'footer notice stays on screen');
+      assert.deepEqual(d.state.errors, []);
+    } finally { await d.close(); }
+  });
+}
+
+test('header fits a 360 px phone with the weather station button', async () => {
+  const d = await openDashboard({ width: 360, height: 780 });
+  try {
+    const r = await d.page.evaluate(() => [document.documentElement.scrollWidth, document.getElementById('refreshBtn').getBoundingClientRect().right]);
+    assert.ok(r[0] <= 360 && r[1] <= 360, `header ${r}`);
+  } finally { await d.close(); }
+});

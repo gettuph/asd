@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.63</title>
+  <title>Aviation Situation Dashboard v1.64</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -120,6 +120,10 @@
     .logo h1 { font-size: 15px; font-weight: 700; line-height: 1.2; }
     .logo small { font-size: 10px; color: var(--text-muted); }
     .controls { display: flex; align-items: center; gap: 10px; position: relative; z-index: 1; }
+    @media (max-width: 400px) { /* v1.64: room for the 1G0 Weather Station button on small phones */
+      .header-inner { padding: 10px 10px; }
+      .controls { gap: 4px; }
+    }
     .icon-btn {
       background: none; border: none; cursor: pointer; padding: 6px;
       border-radius: 6px; color: var(--text-muted); display: flex; align-items: center;
@@ -470,6 +474,79 @@
       .brief-pane.p-metar, .brief-pane.p-taf, .brief-pane.p-prog, .brief-pane.p-radar { grid-column:1; grid-row:auto; max-height:none; }
       .brief-pane.p-prog, .brief-pane.p-radar { height:min(70vh, 100vw); }
     }
+
+    /* 1G0 Weather Station (v1.64): full screen. Wide landscape screens: dial and AWOS side by side, nothing
+       scrolls but the AWOS pane if it must. Portrait and narrow screens: one column, the view scrolls. */
+    .stn { display:none; position:fixed; inset:0; z-index:9998; background:var(--bg); color:var(--text); flex-direction:column; }
+    .stn.active { display:flex; }
+    .stn-disc { background:var(--caution-border); color:#1a2332; text-align:center; padding:8px 14px; font-size:14px; font-weight:600; line-height:1.4; flex-shrink:0; }
+    .stn-grid { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:12px; padding:12px; }
+    .stn-pane { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); min-height:0; min-width:0; display:flex; flex-direction:column; overflow:hidden; }
+    .stn-ph { padding:8px 14px; font-size:clamp(12px, 0.8vw, 16px); font-weight:600; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-muted); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-shrink:0; }
+    .stn-pb { padding:12px 14px; overflow:auto; flex:1; min-height:0; }
+    .stn-wind .stn-pb { display:flex; flex-direction:column; overflow:hidden; padding-bottom:8px; }
+    .stn-readout { display:flex; justify-content:center; align-items:baseline; flex-wrap:wrap; gap:2px 30px; flex-shrink:0; font-family:var(--mono); }
+    .stn-num .v { font-size:clamp(40px, 6vh, 96px); font-weight:700; line-height:1.05; }
+    .stn-num .u { font-size:clamp(16px, 2.2vh, 34px); font-weight:600; color:var(--text-muted); margin-left:8px; }
+    .stn-sub { text-align:center; font-size:clamp(14px, 1.9vh, 26px); color:var(--text-muted); margin-top:4px; flex-shrink:0; }
+    .stn-sub.warn { color:var(--ifr); font-weight:600; }
+    .stn-dialbox { position:relative; flex:1; min-height:220px; margin-top:8px; }
+    .stn-dialbox svg { position:absolute; inset:0; width:100%; height:100%; }
+    .stn-cap { text-align:center; font-size:clamp(11px, 1.3vh, 16px); color:var(--text-muted); margin-top:6px; flex-shrink:0; }
+    .stn-stale .stn-readout, .stn-stale .stn-dialbox { opacity:0.45; }
+    .stn-dial { font-family:var(--sans); }
+    .stn-dial text { fill:var(--text); }
+    .stn-dial .stn-face { fill:color-mix(in srgb, var(--border) 22%, var(--surface)); stroke:var(--border); stroke-width:2; }
+    .stn-dial .stn-tick { stroke:var(--text-muted); stroke-width:1.5; }
+    .stn-dial .stn-tick.major { stroke:var(--text); stroke-width:3; }
+    .stn-dial .stn-numeral { font-size:21px; font-weight:700; fill:var(--text-muted); }
+    .stn-dial .stn-numeral.cardinal { font-size:25px; fill:var(--text); }
+    .stn-dial .stn-var { fill:none; stroke:var(--primary); stroke-opacity:0.35; stroke-width:16; }
+    .stn-dial .stn-bug { fill:var(--primary); stroke:var(--surface); stroke-width:1.5; }
+    .stn-dial .stn-halo { paint-order:stroke; stroke:color-mix(in srgb, var(--border) 22%, var(--surface)); stroke-width:4px; stroke-linejoin:round; }
+    .stn-dial .sk-rwy { stroke:var(--text-muted); stroke-linecap:butt; opacity:0.5; }
+    .stn-dial .sk-rwy.best { stroke:var(--text); opacity:0.75; }
+    .stn-dial .sk-wind { stroke:var(--primary); stroke-width:3.5; stroke-linecap:round; }
+    .stn-dial .sk-wind-head { fill:var(--primary); }
+    .stn-dial .sk-pill { fill:var(--vfr); }
+    .stn-dial .sk-pill-text { fill:#fff; }
+    .stn-dial .sk-leader { stroke:var(--text-muted); stroke-width:1; opacity:0.6; }
+    .stn-top { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-bottom:8px; }
+    .stn-top .cat-badge { font-size:clamp(14px, 1vw, 20px); padding:4px 12px; }
+    .stn-top .awos-label { font-size:clamp(12px, 0.85vw, 17px); margin:0; }
+    .stn-info .raw-metar { font-size:clamp(18px, 1.5vw, 36px); line-height:1.45; padding:10px 14px; }
+    .stn-info .decoded { grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px 18px; margin:12px 0; }
+    .stn-info .decoded-item { font-size:clamp(16px, 1.25vw, 28px); }
+    .stn-info .decoded-item svg { width:1.1em; height:1.1em; }
+    .stn-info .awos-frame { font-size:clamp(14px, 1.05vw, 22px); }
+    .stn-info .awos-play .atis-refresh { font-size:clamp(13px, 0.9vw, 18px); min-height:34px; }
+    .stn-msg { font-size:clamp(13px, 0.9vw, 18px); color:var(--text-muted); margin:6px 0; }
+    .stn-msg.atis-warn { color:var(--ifr); }
+    .stn-foot { flex-shrink:0; padding:8px 14px; border-top:1px solid var(--border); background:var(--surface); font-size:clamp(12px, 0.8vw, 16px); color:var(--text-muted); display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+    .stn-foot .atis-notice { font-size:inherit; padding:3px 8px; }
+    .stn-foot a { color:inherit; }
+    @media (orientation: portrait), (max-width: 899px) {
+      .stn-grid { grid-template-columns:minmax(0,1fr); grid-auto-rows:max-content; overflow-y:auto; -webkit-overflow-scrolling:touch; align-content:start; }
+      .stn-pane, .stn-pb, .stn-wind .stn-pb { overflow:visible; }
+      .stn-dialbox { flex:none; width:min(100%, 68vh); aspect-ratio:1 / 1; min-height:0; margin:8px auto 0; }
+      .stn-num .v { font-size:clamp(34px, 7vw, 80px); }
+      .stn-num .u { font-size:clamp(14px, 2.6vw, 30px); }
+      .stn-sub { font-size:clamp(13px, 2.2vw, 22px); }
+      .stn-cap { font-size:clamp(11px, 1.8vw, 16px); }
+      .stn-info .raw-metar { font-size:clamp(15px, 2.6vw, 26px); }
+      .stn-info .decoded-item { font-size:clamp(14px, 2.2vw, 22px); }
+      .stn-info .awos-frame { font-size:clamp(13px, 2vw, 20px); }
+      .stn-msg, .stn-top .awos-label { font-size:clamp(12px, 1.8vw, 17px); }
+      .stn-foot { font-size:clamp(11px, 1.7vw, 15px); }
+    }
+    @media (max-width: 700px) {
+      .stn-disc { font-size:12px; padding:6px 10px; }
+      .stn-grid { padding:8px; gap:8px; }
+      .stn .brief-head { padding:8px 12px; }
+      .stn .brief-head h2 { font-size:16px; }
+      #stationClock { font-size:12px !important; }
+      .stn-foot { padding:6px 10px; }
+    }
   </style>
 </head>
 <body>
@@ -499,7 +576,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.63&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.64&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -512,6 +589,9 @@
         </button>
         <button class="icon-btn" id="briefBtn" aria-label="Open Briefing View" title="Briefing view — 1G0 AWOS, KTOL TAF, prog &amp; radar" style="opacity:0.55">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 12h18M12 3v18"/></svg>
+        </button>
+        <button class="icon-btn" id="stationBtn" aria-label="Open 1G0 Weather Station" title="1G0 Weather Station — wind dial and AWOS" style="opacity:0.55">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>
         </button>
         <button class="icon-btn" id="fullscreenBtn" aria-label="Enter fullscreen" title="Fullscreen — for class use" style="opacity:0.55">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
@@ -721,15 +801,18 @@
     function skPt(hdg, r) { const a = hdg * Math.PI / 180; return { x: SK.cx + r * Math.sin(a), y: SK.cy - r * Math.cos(a) }; }
     // Label boxes start just outside their runway end, then overlapping boxes are pushed apart and
     // kept inside the drawing and outside the runway area. Returns one {x, y, w, h, leader} per group.
-    function layoutLabels(groups, lineCount) {
-      const lh = 15, pad = 4;
+    // area (optional, v1.64 station dial): { minX, maxX, minY, maxY, cx, cy, maxR, fs } — keep every box inside a
+    // circle of radius maxR around (cx, cy) as well as the rectangle; fs scales the text. Without it, the card
+    // sketch's SK rectangle and text size are used.
+    function layoutLabels(groups, lineCount, area) {
+      const fs = (area && area.fs) || 1, lh = 15 * fs, pad = 4;
       const boxes = groups.map(g => {
-        const w = Math.max(g.label.length * 9.5, lineCount > 1 ? 14 * 7.6 : 0) + 8, h = lineCount * lh + 6;
+        const w = (Math.max(g.label.length * 9.5, lineCount > 1 ? 14 * 7.6 : 0) + 8) * fs, h = lineCount * lh + 6 * fs;
         const a = g.out * Math.PI / 180, sn = Math.sin(a), cs = Math.cos(a);
         const half = Math.abs(sn) * w / 2 + Math.abs(cs) * h / 2;           // box half-extent along the outward direction
         return { g, w, h, x: g.p.x + (8 + half) * sn, y: g.p.y - (8 + half) * cs };
       });
-      const minX = 4, maxX = SK.w - 4, minY = 26, maxY = SK.h - 16;
+      const { minX, maxX, minY, maxY } = area || { minX: 4, maxX: SK.w - 4, minY: 26, maxY: SK.h - 16 };
       for (let it = 0; it < 120; it++) {
         let moved = false;
         for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
@@ -749,6 +832,15 @@
           // stay inside the drawing
           const nx = Math.min(Math.max(b.x, minX + b.w / 2), maxX - b.w / 2), ny = Math.min(Math.max(b.y, minY + b.h / 2), maxY - b.h / 2);
           if (nx !== b.x || ny !== b.y) { b.x = nx; b.y = ny; moved = true; }
+          if (area && area.maxR) {
+            // farthest corner from the dial center must stay inside maxR
+            const ox = b.x - area.cx, oy = b.y - area.cy;
+            const far = Math.hypot(Math.abs(ox) + b.w / 2, Math.abs(oy) + b.h / 2);
+            if (far > area.maxR + 0.5) {
+              const d = Math.hypot(ox, oy) || 1, k = Math.max(0, (d - (far - area.maxR)) / d);
+              b.x = area.cx + ox * k; b.y = area.cy + oy * k; moved = true;
+            }
+          }
         }
         if (!moved) break;
       }
@@ -1581,7 +1673,7 @@
           if (typeof j.transcript === "string" && j.transcript.trim()) awosGood = { data: j, t: Date.now(), m: parseAwos(j.transcript, awosReportMs(j)) };
         } else awosErr = atisErrText(j && j.error, r.status);
       } catch { awosErr = "network error"; }
-      finally { _awosInflight = false; renderAirportsOnly(); renderBriefModal(false); }
+      finally { _awosInflight = false; renderAirportsOnly(); renderBriefModal(false); renderStationModal(); }
     }
     // Recording: one <audio> element outside the cards (cards are rebuilt every refresh); plays only on click
     function awosAudioEl() {
@@ -1589,10 +1681,10 @@
       if (!a) { a = document.createElement("audio"); a.id = "awosAudio"; a.preload = "none"; document.body.appendChild(a); }
       if (!a._awosWired) {
         a._awosWired = true;
-        const set = st => () => { _awosPlay.state = st; renderAirportsOnly(); };
+        const set = st => () => { _awosPlay.state = st; awosPlayRender(); };
         a.addEventListener("playing", set("playing"));
         a.addEventListener("waiting", set("loading"));
-        a.addEventListener("pause", () => { if (_awosPlay.state !== "error") { _awosPlay.state = a.ended ? "idle" : "paused"; renderAirportsOnly(); } });
+        a.addEventListener("pause", () => { if (_awosPlay.state !== "error") { _awosPlay.state = a.ended ? "idle" : "paused"; awosPlayRender(); } });
         a.addEventListener("ended", set("idle"));
         a.addEventListener("error", set("error"));
       }
@@ -1605,10 +1697,12 @@
       if (_awosPlay.id === id && !a.paused && _awosPlay.state !== "error") { a.pause(); return; }
       if (_awosPlay.id !== id || _awosPlay.state === "error") { a.src = `/.netlify/functions/awos?audio=${encodeURIComponent(id)}`; _awosPlay = { id, state: "loading" }; }
       else _awosPlay.state = "loading";
-      renderAirportsOnly();
+      awosPlayRender();
       const p = a.play();
-      if (p && p.catch) p.catch(() => { _awosPlay.state = "error"; renderAirportsOnly(); });
+      if (p && p.catch) p.catch(() => { _awosPlay.state = "error"; awosPlayRender(); });
     }
+    // The Play button is on the 1G0 card and in the 1G0 Weather Station view (v1.64); both show the same state
+    function awosPlayRender() { renderAirportsOnly(); renderStationModal(); }
     function awosPlayHtml(id) {
       const st = _awosPlay.id === String(id) ? _awosPlay.state : "idle";
       const label = st === "playing" ? "Pause recording" : st === "loading" ? "Loading recording…" : st === "error" ? "Recording unavailable — try again" : "Play AWOS Recording";
@@ -2468,6 +2562,7 @@
       initCharts();
       setHTMLPreservingDetails(document.getElementById("regionalPanel"), renderRegional());
       renderBriefModal(false);
+      renderStationModal();
       applyHeaderTheme(getMetar(Array.isArray(weatherData.metars) ? weatherData.metars : [], 'KTOL'));
     }
 
@@ -2713,7 +2808,7 @@
       modal.style.display = 'none';
       document.getElementById('mediaModalBody').innerHTML = '';   // removes the iframe: stops video and audio
       setMediaMax(false);
-      if (!briefOpen()) document.body.style.overflow = '';
+      if (!briefOpen() && !stationOpen()) document.body.style.overflow = '';
     }
     function setMediaMax(on) {
       document.getElementById('mediaModal').classList.toggle('max', on);
@@ -2734,7 +2829,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.63";
+    const CURRENT_VERSION = "v1.64";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -2864,6 +2959,189 @@
     setInterval(updateBriefClock, 1000);
     setInterval(refreshBriefImages, 300000); // same 5-min cadence as the main charts
 
+    // ========== 1G0 WEATHER STATION (v1.64) ==========
+    // Full-screen view of the 1G0 AWOS: a wind dial with the FAA runway drawing inside it, the wind in large
+    // numbers above it, and the 1G0 card's data beside (or below) it. It reads the same report as the card
+    // (awosShown) and adds no requests. The dial is magnetic north up (owner, v1.64), so the needle sits on the
+    // number the AWOS broadcasts; the true-north runway drawing is turned by the variation (7° clockwise) and
+    // the headwind/crosswind components still use the true wind against the true runway headings.
+    const STN_R = 235;                 // dial radius in sketch units (the runway drawing keeps SK.r)
+    const STN_LABEL_R = 188;           // runway labels stay inside the numerals
+    const STN_FS = 1.2;                // runway label text 1.2× the card sketch's, for the back of the room
+    const STN_ROT = -AWOS_MAG_VAR;     // true -> magnetic-up drawing: turn clockwise by 7°
+    const STN_RWY_K = 0.85;            // runway drawing at 85% of the card's, to leave room for the larger labels
+    // Turn a card-sketch point to magnetic north up (and scale it by STN_RWY_K) about the dial center
+    function stnRot(p) {
+      const r = STN_ROT * Math.PI / 180, dx = (p.x - SK.cx) * STN_RWY_K, dy = (p.y - SK.cy) * STN_RWY_K;
+      return { x: SK.cx + dx * Math.cos(r) - dy * Math.sin(r), y: SK.cy + dy * Math.cos(r) + dx * Math.sin(r) };
+    }
+    // Wind state for the dial and the readout, from a decoded AWOS report (m) or null
+    function stationWind(m) {
+      if (!m) return { kind: "none" };
+      if (m.windMissing) return { kind: "missing" };
+      if (!m.wspd) return { kind: "calm" };
+      if (m.wdir === "VRB") return { kind: "vrb", spd: m.wspd, gst: m.wgst, vr: m.windVar };
+      return { kind: "dir", mag: m.wdir, tru: m.wdirTrue, spd: m.wspd, gst: m.wgst, vr: m.windVar };
+    }
+    function stationDialSvg(m, rwys, geo) {
+      const f2 = n => Math.round(n * 10) / 10;
+      const w = stationWind(m), C = { x: SK.cx, y: SK.cy }, R = STN_R, pad = 6;
+      const hasGeo = Array.isArray(geo) && geo.length > 0, haveRwy = hasGeo || !!(rwys && rwys.length);
+      const dirTxt = w.kind === "dir" ? `${String(w.mag).padStart(3, "0")}° magnetic at ${w.spd} kt${w.gst ? `, gusting ${w.gst} kt` : ""}`
+        : w.kind === "vrb" ? `variable at ${w.spd} kt` : w.kind === "calm" ? "calm" : "not shown";
+      let svg = `<svg class="stn-dial" viewBox="${f2(C.x - R - pad)} ${f2(C.y - R - pad)} ${2 * (R + pad)} ${2 * (R + pad)}" role="img" aria-label="${esc(`Wind dial, magnetic north up. Wind ${dirTxt}.`)}">`;
+      svg += `<circle class="stn-face" cx="${C.x}" cy="${C.y}" r="${R}"/>`;
+      // "variable between" range on the ring (as broadcast, magnetic)
+      if (w.vr && (w.kind === "dir" || w.kind === "vrb")) {
+        const [v1, v2] = w.vr, span = ((v2 - v1) + 360) % 360, rr = R - 9;
+        const p1 = skPt(v1, rr), p2 = skPt(v2, rr);
+        svg += `<path class="stn-var" d="M${f2(p1.x)} ${f2(p1.y)} A${rr} ${rr} 0 ${span > 180 ? 1 : 0} 1 ${f2(p2.x)} ${f2(p2.y)}"/>`;
+      }
+      for (let a = 0; a < 360; a += 10) {
+        const major = a % 30 === 0, o = skPt(a, R - 2), i = skPt(a, R - (major ? 20 : 11));
+        svg += `<line class="stn-tick${major ? " major" : ""}" x1="${f2(o.x)}" y1="${f2(o.y)}" x2="${f2(i.x)}" y2="${f2(i.y)}"/>`;
+      }
+      const CARD = { 0: "N", 90: "E", 180: "S", 270: "W" };
+      for (let a = 0; a < 360; a += 30) {
+        const p = skPt(a, R - 36);
+        svg += `<text class="stn-numeral${CARD[a] ? " cardinal" : ""}" x="${f2(p.x)}" y="${f2(p.y)}" text-anchor="middle" dominant-baseline="central">${CARD[a] || a / 10}</text>`;
+      }
+      if (haveRwy) {
+        const model = sketchModel(rwys || [], hasGeo ? geo : null);
+        for (const sg of model.segs) { sg.a = stnRot(sg.a); sg.b = stnRot(sg.b); sg.w = Math.max(7, sg.w * STN_RWY_K); }
+        for (const g of model.groups) { g.p = stnRot(g.p); g.out = (g.out + STN_ROT + 360) % 360; }
+        const showComp = w.kind === "dir" && typeof w.tru === "number";
+        const best = showComp ? bestRunwayEnd(model.ends, w.tru, w.spd) : null;
+        const bestSeg = best != null ? model.segs.find(sg => sg.names.includes(best)) : null;
+        for (const sg of model.segs) svg += `<line class="sk-rwy${sg === bestSeg ? " best" : ""}" style="stroke-width:${f2(sg.w)}" x1="${f2(sg.a.x)}" y1="${f2(sg.a.y)}" x2="${f2(sg.b.x)}" y2="${f2(sg.b.y)}"/>`;
+        if (showComp) {
+          // same arrow as the card's sketch, pointing from where the wind blows from toward the center
+          const tail = skPt(w.mag, 70), head = skPt(w.mag, 18);
+          const ux = (tail.x - head.x) / 52, uy = (tail.y - head.y) / 52, bx = head.x + ux * 12, by = head.y + uy * 12;
+          svg += `<line class="sk-wind" x1="${f2(tail.x)}" y1="${f2(tail.y)}" x2="${f2(bx)}" y2="${f2(by)}"/>`;
+          svg += `<polygon class="sk-wind-head" points="${f2(head.x)},${f2(head.y)} ${f2(bx - uy * 6)},${f2(by + ux * 6)} ${f2(bx + uy * 6)},${f2(by - ux * 6)}"/>`;
+        }
+        const lineCount = showComp ? 3 : 1, fs = STN_FS, lh = 15 * fs;
+        const area = { minX: C.x - R, maxX: C.x + R, minY: C.y - R, maxY: C.y + R, cx: C.x, cy: C.y, maxR: STN_LABEL_R, fs };
+        for (const b of layoutLabels(model.groups, lineCount, area)) {
+          const g = b.g, lines = [];
+          if (showComp) {
+            const c = windComponents(w.tru, w.spd, g.hdg);
+            const xwColor = c.crosswind >= 15 ? "var(--ifr)" : c.crosswind >= 10 ? "var(--caution-border)" : "var(--text-muted)";
+            lines.push({ t: c.tailwind ? `Tailwind ${c.headwind} kt` : `Headwind ${c.headwind} kt`, fill: c.tailwind ? "var(--ifr)" : "var(--text)" });
+            lines.push({ t: c.crosswind > 0 ? `XW ${c.crosswind} kt ${c.side}` : "XW 0 kt", fill: xwColor });
+          }
+          if (b.leader) svg += `<line class="sk-leader" x1="${f2(g.p.x)}" y1="${f2(g.p.y)}" x2="${f2(b.leader.x)}" y2="${f2(b.leader.y)}"/>`;
+          const y0 = b.y - b.h / 2 + 15 * fs, isBest = best != null && g.ends.some(e => e.name === best);
+          if (isBest) { const bw = (g.label.length * 9.5 + 12) * fs; svg += `<rect class="sk-pill" x="${f2(b.x - bw / 2)}" y="${f2(y0 - 14 * fs)}" width="${f2(bw)}" height="${f2(19 * fs)}" rx="5"/>`; }
+          svg += `<text x="${f2(b.x)}" y="${f2(y0)}" font-size="${f2(15 * fs)}" font-weight="700" text-anchor="middle" class="${isBest ? "sk-pill-text" : "stn-halo"}">${esc(g.label)}</text>`;
+          lines.forEach((ln, i) => { svg += `<text class="stn-halo" x="${f2(b.x)}" y="${f2(y0 + (i + 1) * lh + 2 * fs)}" font-size="${f2(14 * fs)}" text-anchor="middle" style="fill:${ln.fill}">${esc(ln.t)}</text>`; });
+        }
+      }
+      // wind pointer on the ring at the broadcast (magnetic) direction
+      if (w.kind === "dir") {
+        const tip = skPt(w.mag, R - 22), l = skPt(w.mag - 5, R + 4), r = skPt(w.mag + 5, R + 4);
+        svg += `<polygon class="stn-bug" points="${f2(tip.x)},${f2(tip.y)} ${f2(l.x)},${f2(l.y)} ${f2(r.x)},${f2(r.y)}"/>`;
+      }
+      return svg + `</svg>`;
+    }
+    function stationOpen() { return document.getElementById('stationModal').classList.contains('active'); }
+    // Large wind numbers above the dial: what the AWOS broadcast, magnetic
+    function stationReadoutHtml(m) {
+      const w = stationWind(m);
+      const num = (v, u, cls = "") => `<span class="stn-num${cls}"><span class="v">${esc(v)}</span>${u ? `<span class="u">${esc(u)}</span>` : ""}</span>`;
+      let h = "";
+      if (w.kind === "dir") h = num(`${String(w.mag).padStart(3, "0")}°`, "MAG") + num(String(w.spd), "KT") + (w.gst ? num(`G${w.gst}`, "KT") : "");
+      else if (w.kind === "vrb") h = num("VRB", "") + num(String(w.spd), "KT") + (w.gst ? num(`G${w.gst}`, "KT") : "");
+      else if (w.kind === "calm") h = num("CALM", "");
+      else h = num("—", "");
+      let sub = "";
+      if (w.vr && (w.kind === "dir" || w.kind === "vrb")) sub += `<div class="stn-sub">Varying ${String(w.vr[0]).padStart(3, "0")}°–${String(w.vr[1]).padStart(3, "0")}° magnetic</div>`;
+      if (w.kind === "missing") sub += `<div class="stn-sub">Wind missing</div>`;
+      return `<div class="stn-readout">${h}</div>${sub}`;
+    }
+    function stationWindHtml() {
+      const g = awosShown(), m = g ? g.m : null, w = stationWind(m);
+      const rwys = RUNWAYS[AWOS_ICAO], geo = runwayGeo[AWOS_ICAO];
+      let h = stationReadoutHtml(m);
+      if (g && awosIsStale()) h += `<div class="stn-sub warn">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</div>`;
+      if (g && !m) h += `<div class="stn-sub">Not every field could be read from this transcript, so no wind is shown on the dial.</div>`;
+      h += `<div class="stn-dialbox">${stationDialSvg(m, rwys, geo)}</div>`;
+      let cap = (Array.isArray(geo) && geo.length) ? "FAA runway footprints · magnetic north up" : (rwys && rwys.length) ? "Runway headings (FAA footprints unavailable) · magnetic north up" : "Magnetic north up";
+      if (w.kind === "calm") cap = "Calm — no crosswind component · " + cap;
+      else if (w.kind === "vrb") cap = `Variable at ${w.spd} kt${w.gst ? ", gusting " + w.gst + " kt" : ""} — crosswind component indeterminate · ` + cap;
+      return h + `<div class="stn-cap">${esc(cap)}</div>`;
+    }
+    // The 1G0 card's data: category, METAR-style line, decoded fields, ATIS Relay's warnings, the transcript
+    // with Play AWOS Recording. The notice and attribution are in the view's footer, which never scrolls away.
+    function stationInfoHtml() {
+      const g = awosShown(), m = g ? g.m : null, d = g ? g.data : null, latest = awosLatest ? awosLatest.data : null;
+      const alerts = (weatherData.alerts[AWOS_ICAO] || []).map((a, i) => `<span class="alrt-badge ${a.cls}" onclick="showAlertModal(weatherData.alerts['${AWOS_ICAO}'][${i}])" style="cursor:pointer" title="${esc(a.headline || a.event)}">${esc(a.label)}</span>`).join("");
+      let h = "";
+      if (!g) {
+        h += `<p class="stn-msg">${awosErr ? `1G0 AWOS unavailable right now (${esc(awosErr)}).` : !awosLatest ? "Loading 1G0 AWOS…" : "No 1G0 AWOS report from the last hour."}</p>`;
+        if (alerts) h += `<div class="stn-top">${alerts}</div>`;
+      } else {
+        const tx = awosSplitTranscript(d.transcript);
+        const top = `${m && m.fltCat ? `<span class="cat-badge cat-${m.fltCat}">${m.fltCat}</span>` : ""}${alerts}${m ? `<span class="awos-label">${esc(AWOS_LABEL)}</span>` : ""}`;
+        if (top) h += `<div class="stn-top">${top}</div>`;
+        if (m) h += `<div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
+          wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
+          sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: m.altim != null ? fmtAlt(m.altim) : "Altimeter missing",
+          temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da: fmtDA(m.temp, m.altim, m.elev) });
+        if (tx.warnings.length) h += `<p class="atis-warn stn-msg">${esc(tx.warnings.join(" "))}</p>`;
+        if (awosErr) h += `<p class="atis-warn stn-msg">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
+        if (awosIsStale()) h += `<p class="atis-warn stn-msg">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</p>`;
+        const canPlay = d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
+        h += `<div class="raw-metar awos-frame">${canPlay ? `<div class="awos-play">${awosPlayHtml(d.transcript_id)}</div>` : ""}<div class="awos-text">${esc(tx.body)}</div></div>`;
+        if (!m) h += `<p class="stn-msg">Not every field could be read from this transcript, so it is shown as received only.</p>`;
+      }
+      const shown = d || latest;
+      if (shown) {
+        if (shown.notice && shown.notice !== ATIS_NOTICE) h += `<p class="atis-warn stn-msg">${esc(shown.notice)}</p>`;
+        for (const [k, v] of Object.entries(shown)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) h += `<p class="atis-warn stn-msg">${esc(v)}</p>`;
+      }
+      return h;
+    }
+    function stationFootHtml() {
+      const g = awosShown(), d = g ? g.data : null, shown = d || (awosLatest && awosLatest.data);
+      const status = awosLatest && awosLatest.data.call_status ? awosLatest.data.call_status : d && d.call_status;
+      const st = awosStationLine();
+      return `<span class="atis-notice">⚠️ ${esc(ATIS_NOTICE)}</span><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${st ? ` · ${awosStationHtml(st)}` : ""}${status && status !== "ready" ? ` · Status: ${esc(status)}` : ""}${shown && shown.official === true ? " · Marked official by ATIS Relay" : ""}</span>`;
+    }
+    function renderStationModal() {
+      if (!stationOpen()) return;
+      const g = awosShown();
+      document.getElementById('stationTime').innerHTML = g && g.ms ? `${esc(fmtZulu(g.ms))} · ${timeAgo(g.ms)}` : '';
+      const wEl = document.getElementById('stationWind');
+      wEl.classList.toggle('stn-stale', !!(g && awosIsStale()));
+      wEl.innerHTML = stationWindHtml();
+      document.getElementById('stationInfo').innerHTML = stationInfoHtml();
+      document.getElementById('stationFoot').innerHTML = stationFootHtml();
+    }
+    function updateStationClock() {
+      if (!stationOpen()) return;
+      const n = new Date();
+      document.getElementById('stationClock').textContent =
+        `${_fmt12.format(n)} ${_fmtTZ.formatToParts(n).find(p => p.type === 'timeZoneName')?.value || 'ET'} · ${String(n.getUTCHours()).padStart(2,'0')}${String(n.getUTCMinutes()).padStart(2,'0')}Z`;
+    }
+    function openStationModal() {
+      document.getElementById('stationModal').classList.add('active');
+      document.body.style.overflow = 'hidden';
+      renderStationModal();
+      updateStationClock();
+      document.getElementById('stationBtn').style.opacity = '1';
+    }
+    function closeStationModal() {
+      if (!stationOpen()) return;
+      document.getElementById('stationModal').classList.remove('active');
+      if (!briefOpen()) document.body.style.overflow = '';
+      document.getElementById('stationBtn').style.opacity = '0.55';
+    }
+    document.getElementById('stationBtn').addEventListener('click', () => stationOpen() ? closeStationModal() : openStationModal());
+    setInterval(updateStationClock, 1000);
+    setInterval(renderStationModal, 30000);   // report age and station pip; the data itself comes with the 2-min refresh
+
     // ========== AIRPORT LOOKUP (any station's METAR/TAF, fetched only on Go) ==========
     // "TOL" -> "KTOL" (US three-letter LOCID); four-character IDs are sent as typed.
     function normalizeIcao(s) {
@@ -2880,7 +3158,7 @@
     }
     function closeLookupModal() {
       document.getElementById('lookupModal').style.display = 'none';
-      if (!briefOpen()) document.body.style.overflow = '';
+      if (!briefOpen() && !stationOpen()) document.body.style.overflow = '';
       // Clear both boxes so the LocID placeholder shows again
       document.getElementById('lookupInput').value = '';
       document.getElementById('lookupModalInput').value = '';
@@ -2954,7 +3232,7 @@
     }
     function closeAlertModal() {
       document.getElementById('alertModal').style.display = 'none';
-      document.body.style.overflow = '';
+      document.body.style.overflow = stationOpen() || briefOpen() ? 'hidden' : '';
     }
 
     // ========== NWS ALERTS ==========
@@ -3133,7 +3411,7 @@
       document.body.style.overflow = '';
       if (tfrLeafMap) { tfrLeafMap.remove(); tfrLeafMap = null; }
     }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeTFRModal(); closeAlertModal(); closeLookupModal(); closeBriefModal(); closeMediaModal(); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeTFRModal(); closeAlertModal(); closeLookupModal(); closeBriefModal(); closeStationModal(); closeMediaModal(); } });
 
     // ========== PULL TO REFRESH ==========
     (function() {
@@ -3154,7 +3432,7 @@
       // scrollable child that isn't already at its top — otherwise dragging alert text reloads the page.
       function ptrBlocked(target) {
         if (!target || !target.closest) return false;
-        if (target.closest('#alertModal, #tfrModal, #briefModal, #lookupModal, #mediaModal, .leaflet-container, iframe, .lightbox')) return true;
+        if (target.closest('#alertModal, #tfrModal, #briefModal, #stationModal, #lookupModal, #mediaModal, .leaflet-container, iframe, .lightbox')) return true;
         for (let el = target; el && el !== document.body; el = el.parentElement) {
           const oy = getComputedStyle(el).overflowY;
           if ((oy === 'auto' || oy === 'scroll') && el.scrollTop > 0) return true;
@@ -3556,6 +3834,23 @@
       <div class="brief-pane p-taf"><div class="ph"><span>KTOL TAF</span><span id="briefTafTime" style="font-family:var(--mono);text-transform:none;letter-spacing:0"></span></div><div class="pb" id="briefTaf"></div></div>
       <div class="brief-pane p-radar"><div class="ph"><span>Radar — Central Great Lakes</span><span style="text-transform:none;letter-spacing:0;font-weight:400">NWS NEXRAD loop</span></div><div class="pb img"><img id="briefRadar" alt="Central Great Lakes radar loop"></div></div>
     </div>
+  </div>
+
+  <!-- 1G0 Weather Station (full screen, v1.64): wind dial with the runways, and the 1G0 AWOS -->
+  <div class="stn" id="stationModal" role="dialog" aria-modal="true" aria-label="1G0 Weather Station">
+    <div class="stn-disc">⚠️ This information is for situational awareness only. It must not be used for official flight planning. Always obtain a proper weather briefing through approved sources.</div>
+    <div class="brief-head">
+      <h2>1G0 Weather Station</h2>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span id="stationClock" style="font-family:var(--mono);font-size:14px;color:var(--text-muted)"></span>
+        <button class="icon-btn" onclick="closeStationModal()" aria-label="Close 1G0 Weather Station" style="font-size:22px;line-height:1;padding:4px 10px">&times;</button>
+      </div>
+    </div>
+    <div class="stn-grid">
+      <div class="stn-pane stn-wind"><div class="stn-ph"><span>Wind</span><span>Magnetic</span></div><div class="stn-pb" id="stationWind"></div></div>
+      <div class="stn-pane stn-info"><div class="stn-ph"><span>1G0 AWOS</span><span id="stationTime" style="font-family:var(--mono);text-transform:none;letter-spacing:0"></span></div><div class="stn-pb" id="stationInfo"></div></div>
+    </div>
+    <div class="stn-foot" id="stationFoot"></div>
   </div>
 
   <!-- Airport lookup modal: any station's METAR and TAF, fetched only when Go is pressed -->
