@@ -39,6 +39,19 @@ const disclaimerCount = html.split(DISCLAIMER).length - 1;
 check('disclaimer present at least three times (page banner + briefing view + lookup modal)', disclaimerCount >= 3, `found ${disclaimerCount}`);
 const briefBlock = html.slice(html.indexOf('id="briefModal"'), html.indexOf('class="brief-head"'));
 check('disclaimer is the first thing inside the briefing view', briefBlock.includes(DISCLAIMER));
+// v1.64 1G0 Weather Station view
+const stnBlock = html.slice(html.indexOf('id="stationModal"'), html.indexOf('class="brief-head"', html.indexOf('id="stationModal"')));
+check('disclaimer is the first thing inside the 1G0 Weather Station view', stnBlock.includes(DISCLAIMER));
+{
+  const stn = src.slice(src.indexOf('// ========== 1G0 WEATHER STATION'), src.indexOf('// ========== AIRPORT LOOKUP'));
+  const foot = (stn.match(/function stationFootHtml[\s\S]*?\n    \}/) || [''])[0];
+  check('station view: footer shows the ATIS Relay notice and "Data: ATIS Relay" link', /ATIS_NOTICE/.test(foot) && /Data: <a href="https:\/\/atisrelay\.com"/.test(foot));
+  check('station view: call_status shown unless "ready"', /status && status !== "ready"/.test(foot));
+  check('station view: dial is magnetic north up (STN_ROT = -AWOS_MAG_VAR)', /const STN_ROT = -AWOS_MAG_VAR;/.test(stn));
+  check('station view adds no requests (no fetch)', stn.length > 0 && !/\bfetch\(|wxFetch\(|fetchAwos\(/.test(stn));
+  check('station view: no autoplay (no .play() outside the Play button handler)', !/\.play\(/.test(stn));
+  check('station view closes on Escape and blocks pull-to-refresh', /if \(e\.key === 'Escape'\) \{[^}]*closeStationModal\(\);/.test(src) && /#stationModal/.test((src.match(/function ptrBlocked[\s\S]*?\n\s*\}/) || [''])[0]));
+}
 
 // ---- 4. removed features must stay removed (AGENTS.md rule 2) ----------------------------
 for (const [label, re] of [
@@ -62,9 +75,9 @@ check('no allow="autoplay" anywhere', !/allow="[^"]*autoplay(?!\s*'none')/i.test
 
 // ---- 6. classroom controls (AGENTS.md rule 8) -----------------------------------------
 const controls = html.slice(html.indexOf('<div class="controls">'), html.indexOf('</header>'));
-const order = ['id="lookupForm"', 'id="lookupBtn"', 'id="briefBtn"', 'id="fullscreenBtn"', 'id="themeToggle"', 'id="refreshBtn"'].map(s => controls.indexOf(s));
-check('header controls in order: lookup box, lookup icon, briefing, fullscreen, theme, refresh', order.every((v, i) => v >= 0 && (i === 0 || v > order[i - 1])));
-check('lookup box, lookup icon, briefing + fullscreen are dimmed (opacity 0.55)', (controls.match(/style="opacity:0\.55"/g) || []).length === 4);
+const order = ['id="lookupForm"', 'id="lookupBtn"', 'id="briefBtn"', 'id="stationBtn"', 'id="fullscreenBtn"', 'id="themeToggle"', 'id="refreshBtn"'].map(s => controls.indexOf(s));
+check('header controls in order: lookup box, lookup icon, briefing, 1G0 weather station, fullscreen, theme, refresh', order.every((v, i) => v >= 0 && (i === 0 || v > order[i - 1])));
+check('lookup box, lookup icon, briefing, weather station + fullscreen are dimmed (opacity 0.55)', (controls.match(/style="opacity:0\.55"/g) || []).length === 5);
 
 // ---- 6a. listeners attached at script load must target elements that precede the script ----
 // The modals live after the inline <script>, so getElementById(...) on them returns null while the
