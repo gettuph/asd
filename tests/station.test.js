@@ -34,14 +34,16 @@ test('wind pointer sits on the ring at the broadcast (magnetic) direction', () =
   }
 });
 
-test('components use the true wind against true runway headings (same numbers as the card)', () => {
+test('runway numbers only, no wind components; favored end in green, picked from the true wind', () => {
   const m = wx('wind 240 at 16');
   assert.equal(m.wdir, 240); assert.equal(m.wdirTrue, 233);
   const svg = stationDialSvg(m, RWYS, GEO);
-  const c = ctx.windComponents(233, 16, 179.4);
-  assert.match(svg, new RegExp(`Headwind ${c.headwind} kt`));
-  assert.match(svg, new RegExp(`XW ${c.crosswind} kt ${c.side}`));
+  assert.doesNotMatch(svg, /Headwind|Tailwind|XW /);
+  for (const n of ['10', '28', '18', '36']) assert.match(svg, new RegExp(`>${n}</text>`));
   assert.equal((svg.match(/class="sk-pill"/g) || []).length, 1, 'one favored end');
+  const best = ctx.bestRunwayEnd(ctx.sketchModel(RWYS, GEO).ends, 233, 16);
+  assert.match(svg, new RegExp(`class="sk-pill-text">${best}</text>`));
+  assert.equal(best, '28', 'same end the card picks (true wind 233 vs 28 at 270.8 true; 36 at 359.4)');
 });
 
 test('no pointer, arrow, or components when there is no wind to show (null, calm, variable)', () => {
@@ -59,7 +61,7 @@ test('every runway label stays inside the dial numerals', () => {
   for (const d of [0, 40, 90, 130, 180, 220, 270, 310]) {
     const svg = stationDialSvg(wx(`wind ${String(d || 360).padStart(3, '0')} at 12`), RWYS, GEO);
     const pts = [...svg.matchAll(/<text (?:class="[^"]*" )?x="([-\d.]+)" y="([-\d.]+)"[^>]*font-size/g)].map(m => [+m[1], +m[2]]);
-    assert.ok(pts.length >= 12, `wind ${d}: ${pts.length} label lines`);
+    assert.equal(pts.length, 4, `wind ${d}: ${pts.length} labels (runway numbers only)`);
     for (const [px, py] of pts) assert.ok(Math.hypot(px - x.SK.cx, py - x.SK.cy) < 205, `wind ${d}: label at ${px},${py}`);
   }
 });
