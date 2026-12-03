@@ -242,7 +242,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`.
 
 ## 13. Acceptance checks before every deploy
 
-1. No console errors on load. Test on a Netlify draft URL first.
+1. No console errors on load. Test on a deploy preview first (open a pull request against `main`; a Netlify draft URL also works).
 2. METARs and TAFs appear within a few seconds. Every airport card renders, even during an outage.
 3. Bump the version in both `CURRENT_VERSION` and `version.txt`.
 4. Check the layout at phone, iPad portrait, iPad landscape, desktop, and 1920×1080.
