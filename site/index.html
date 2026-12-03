@@ -2963,8 +2963,8 @@
     // Full-screen view of the 1G0 AWOS: a wind dial with the FAA runway drawing inside it, the wind in large
     // numbers above it, and the 1G0 card's data beside (or below) it. It reads the same report as the card
     // (awosShown) and adds no requests. The dial is magnetic north up (owner, v1.64), so the needle sits on the
-    // number the AWOS broadcasts; the true-north runway drawing is turned by the variation (7° clockwise) and
-    // the headwind/crosswind components still use the true wind against the true runway headings.
+    // number the AWOS broadcasts; the true-north runway drawing is turned by the variation (7° clockwise). Runway numbers only, no wind
+    // components; the favored end (green) is picked from the true wind against the true runway headings.
     const STN_R = 235;                 // dial radius in sketch units (the runway drawing keeps SK.r)
     const STN_LABEL_R = 188;           // runway labels stay inside the numerals
     const STN_FS = 1.2;                // runway label text 1.2× the card sketch's, for the back of the room
@@ -3010,32 +3010,26 @@
         const model = sketchModel(rwys || [], hasGeo ? geo : null);
         for (const sg of model.segs) { sg.a = stnRot(sg.a); sg.b = stnRot(sg.b); sg.w = Math.max(7, sg.w * STN_RWY_K); }
         for (const g of model.groups) { g.p = stnRot(g.p); g.out = (g.out + STN_ROT + 360) % 360; }
-        const showComp = w.kind === "dir" && typeof w.tru === "number";
-        const best = showComp ? bestRunwayEnd(model.ends, w.tru, w.spd) : null;
+        const hasDir = w.kind === "dir" && typeof w.tru === "number";
+        const best = hasDir ? bestRunwayEnd(model.ends, w.tru, w.spd) : null;
         const bestSeg = best != null ? model.segs.find(sg => sg.names.includes(best)) : null;
         for (const sg of model.segs) svg += `<line class="sk-rwy${sg === bestSeg ? " best" : ""}" style="stroke-width:${f2(sg.w)}" x1="${f2(sg.a.x)}" y1="${f2(sg.a.y)}" x2="${f2(sg.b.x)}" y2="${f2(sg.b.y)}"/>`;
-        if (showComp) {
+        if (hasDir) {
           // same arrow as the card's sketch, pointing from where the wind blows from toward the center
           const tail = skPt(w.mag, 70), head = skPt(w.mag, 18);
           const ux = (tail.x - head.x) / 52, uy = (tail.y - head.y) / 52, bx = head.x + ux * 12, by = head.y + uy * 12;
           svg += `<line class="sk-wind" x1="${f2(tail.x)}" y1="${f2(tail.y)}" x2="${f2(bx)}" y2="${f2(by)}"/>`;
           svg += `<polygon class="sk-wind-head" points="${f2(head.x)},${f2(head.y)} ${f2(bx - uy * 6)},${f2(by + ux * 6)} ${f2(bx + uy * 6)},${f2(by - ux * 6)}"/>`;
         }
-        const lineCount = showComp ? 3 : 1, fs = STN_FS, lh = 15 * fs;
+        // Runway numbers only (owner, v1.64: no wind components on the station dial); the favored end in green
+        const fs = STN_FS;
         const area = { minX: C.x - R, maxX: C.x + R, minY: C.y - R, maxY: C.y + R, cx: C.x, cy: C.y, maxR: STN_LABEL_R, fs };
-        for (const b of layoutLabels(model.groups, lineCount, area)) {
-          const g = b.g, lines = [];
-          if (showComp) {
-            const c = windComponents(w.tru, w.spd, g.hdg);
-            const xwColor = c.crosswind >= 15 ? "var(--ifr)" : c.crosswind >= 10 ? "var(--caution-border)" : "var(--text-muted)";
-            lines.push({ t: c.tailwind ? `Tailwind ${c.headwind} kt` : `Headwind ${c.headwind} kt`, fill: c.tailwind ? "var(--ifr)" : "var(--text)" });
-            lines.push({ t: c.crosswind > 0 ? `XW ${c.crosswind} kt ${c.side}` : "XW 0 kt", fill: xwColor });
-          }
+        for (const b of layoutLabels(model.groups, 1, area)) {
+          const g = b.g;
           if (b.leader) svg += `<line class="sk-leader" x1="${f2(g.p.x)}" y1="${f2(g.p.y)}" x2="${f2(b.leader.x)}" y2="${f2(b.leader.y)}"/>`;
           const y0 = b.y - b.h / 2 + 15 * fs, isBest = best != null && g.ends.some(e => e.name === best);
           if (isBest) { const bw = (g.label.length * 9.5 + 12) * fs; svg += `<rect class="sk-pill" x="${f2(b.x - bw / 2)}" y="${f2(y0 - 14 * fs)}" width="${f2(bw)}" height="${f2(19 * fs)}" rx="5"/>`; }
           svg += `<text x="${f2(b.x)}" y="${f2(y0)}" font-size="${f2(15 * fs)}" font-weight="700" text-anchor="middle" class="${isBest ? "sk-pill-text" : "stn-halo"}">${esc(g.label)}</text>`;
-          lines.forEach((ln, i) => { svg += `<text class="stn-halo" x="${f2(b.x)}" y="${f2(y0 + (i + 1) * lh + 2 * fs)}" font-size="${f2(14 * fs)}" text-anchor="middle" style="fill:${ln.fill}">${esc(ln.t)}</text>`; });
         }
       }
       // wind pointer on the ring at the broadcast (magnetic) direction
@@ -3068,8 +3062,6 @@
       if (g && !m) h += `<div class="stn-sub">Not every field could be read from this transcript, so no wind is shown on the dial.</div>`;
       h += `<div class="stn-dialbox">${stationDialSvg(m, rwys, geo)}</div>`;
       let cap = (Array.isArray(geo) && geo.length) ? "FAA runway footprints · magnetic north up" : (rwys && rwys.length) ? "Runway headings (FAA footprints unavailable) · magnetic north up" : "Magnetic north up";
-      if (w.kind === "calm") cap = "Calm — no crosswind component · " + cap;
-      else if (w.kind === "vrb") cap = `Variable at ${w.spd} kt${w.gst ? ", gusting " + w.gst + " kt" : ""} — crosswind component indeterminate · ` + cap;
       return h + `<div class="stn-cap">${esc(cap)}</div>`;
     }
     // The 1G0 card's data: category, METAR-style line, decoded fields, ATIS Relay's warnings, the transcript
