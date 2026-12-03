@@ -510,7 +510,6 @@
     .stn-dial .sk-wind-head { fill:var(--primary); }
     .stn-dial .sk-pill { fill:var(--vfr); }
     .stn-dial .sk-pill-text { fill:#fff; }
-    .stn-dial .sk-leader { stroke:var(--text-muted); stroke-width:1; opacity:0.6; }
     .stn-top { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-bottom:8px; }
     .stn-top .cat-badge { font-size:clamp(14px, 1vw, 20px); padding:4px 12px; }
     .stn-top .awos-label { font-size:clamp(12px, 0.85vw, 17px); margin:0; }
@@ -801,18 +800,15 @@
     function skPt(hdg, r) { const a = hdg * Math.PI / 180; return { x: SK.cx + r * Math.sin(a), y: SK.cy - r * Math.cos(a) }; }
     // Label boxes start just outside their runway end, then overlapping boxes are pushed apart and
     // kept inside the drawing and outside the runway area. Returns one {x, y, w, h, leader} per group.
-    // area (optional, v1.64 station dial): { minX, maxX, minY, maxY, cx, cy, maxR, fs } — keep every box inside a
-    // circle of radius maxR around (cx, cy) as well as the rectangle; fs scales the text. Without it, the card
-    // sketch's SK rectangle and text size are used.
-    function layoutLabels(groups, lineCount, area) {
-      const fs = (area && area.fs) || 1, lh = 15 * fs, pad = 4;
+    function layoutLabels(groups, lineCount) {
+      const lh = 15, pad = 4;
       const boxes = groups.map(g => {
-        const w = (Math.max(g.label.length * 9.5, lineCount > 1 ? 14 * 7.6 : 0) + 8) * fs, h = lineCount * lh + 6 * fs;
+        const w = Math.max(g.label.length * 9.5, lineCount > 1 ? 14 * 7.6 : 0) + 8, h = lineCount * lh + 6;
         const a = g.out * Math.PI / 180, sn = Math.sin(a), cs = Math.cos(a);
         const half = Math.abs(sn) * w / 2 + Math.abs(cs) * h / 2;           // box half-extent along the outward direction
         return { g, w, h, x: g.p.x + (8 + half) * sn, y: g.p.y - (8 + half) * cs };
       });
-      const { minX, maxX, minY, maxY } = area || { minX: 4, maxX: SK.w - 4, minY: 26, maxY: SK.h - 16 };
+      const minX = 4, maxX = SK.w - 4, minY = 26, maxY = SK.h - 16;
       for (let it = 0; it < 120; it++) {
         let moved = false;
         for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
@@ -832,15 +828,6 @@
           // stay inside the drawing
           const nx = Math.min(Math.max(b.x, minX + b.w / 2), maxX - b.w / 2), ny = Math.min(Math.max(b.y, minY + b.h / 2), maxY - b.h / 2);
           if (nx !== b.x || ny !== b.y) { b.x = nx; b.y = ny; moved = true; }
-          if (area && area.maxR) {
-            // farthest corner from the dial center must stay inside maxR
-            const ox = b.x - area.cx, oy = b.y - area.cy;
-            const far = Math.hypot(Math.abs(ox) + b.w / 2, Math.abs(oy) + b.h / 2);
-            if (far > area.maxR + 0.5) {
-              const d = Math.hypot(ox, oy) || 1, k = Math.max(0, (d - (far - area.maxR)) / d);
-              b.x = area.cx + ox * k; b.y = area.cy + oy * k; moved = true;
-            }
-          }
         }
         if (!moved) break;
       }
@@ -2966,7 +2953,6 @@
     // number the AWOS broadcasts; the true-north runway drawing is turned by the variation (7° clockwise). Runway numbers only, no wind
     // components; the favored end (green) is picked from the true wind against the true runway headings.
     const STN_R = 235;                 // dial radius in sketch units (the runway drawing keeps SK.r)
-    const STN_LABEL_R = 188;           // runway labels stay inside the numerals
     const STN_FS = 1.2;                // runway label text 1.2× the card sketch's, for the back of the room
     const STN_ROT = -AWOS_MAG_VAR;     // true -> magnetic-up drawing: turn clockwise by 7°
     const STN_RWY_K = 0.85;            // runway drawing at 85% of the card's, to leave room for the larger labels
@@ -3021,15 +3007,15 @@
           svg += `<line class="sk-wind" x1="${f2(tail.x)}" y1="${f2(tail.y)}" x2="${f2(bx)}" y2="${f2(by)}"/>`;
           svg += `<polygon class="sk-wind-head" points="${f2(head.x)},${f2(head.y)} ${f2(bx - uy * 6)},${f2(by + ux * 6)} ${f2(bx + uy * 6)},${f2(by - ux * 6)}"/>`;
         }
-        // Runway numbers only (owner, v1.64: no wind components on the station dial); the favored end in green
-        const fs = STN_FS;
-        const area = { minX: C.x - R, maxX: C.x + R, minY: C.y - R, maxY: C.y + R, cx: C.x, cy: C.y, maxR: STN_LABEL_R, fs };
-        for (const b of layoutLabels(model.groups, 1, area)) {
-          const g = b.g;
-          if (b.leader) svg += `<line class="sk-leader" x1="${f2(g.p.x)}" y1="${f2(g.p.y)}" x2="${f2(b.leader.x)}" y2="${f2(b.leader.y)}"/>`;
-          const y0 = b.y - b.h / 2 + 15 * fs, isBest = best != null && g.ends.some(e => e.name === best);
-          if (isBest) { const bw = (g.label.length * 9.5 + 12) * fs; svg += `<rect class="sk-pill" x="${f2(b.x - bw / 2)}" y="${f2(y0 - 14 * fs)}" width="${f2(bw)}" height="${f2(19 * fs)}" rx="5"/>`; }
-          svg += `<text x="${f2(b.x)}" y="${f2(y0)}" font-size="${f2(15 * fs)}" font-weight="700" text-anchor="middle" class="${isBest ? "sk-pill-text" : "stn-halo"}">${esc(g.label)}</text>`;
+        // Runway numbers only, each just beyond its runway end, no leader lines (owner, v1.64); the favored end in green
+        const fs = STN_FS, gap = 6 * fs, h = 19 * fs;
+        for (const g of model.groups) {
+          const w = (g.label.length * 9.5 + 12) * fs, a = g.out * Math.PI / 180, sn = Math.sin(a), cs = Math.cos(a);
+          const half = Math.abs(sn) * w / 2 + Math.abs(cs) * h / 2;      // box half-extent along the runway axis
+          const x = g.p.x + (gap + half) * sn, y = g.p.y - (gap + half) * cs;
+          const isBest = best != null && g.ends.some(e => e.name === best);
+          if (isBest) svg += `<rect class="sk-pill" x="${f2(x - w / 2)}" y="${f2(y - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="5"/>`;
+          svg += `<text x="${f2(x)}" y="${f2(y)}" font-size="${f2(15 * fs)}" font-weight="700" text-anchor="middle" dominant-baseline="central" class="${isBest ? "sk-pill-text" : "stn-halo"}">${esc(g.label)}</text>`;
         }
       }
       // wind pointer on the ring at the broadcast (magnetic) direction

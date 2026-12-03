@@ -63,7 +63,7 @@ These came out of the decisions made while building the app. When a new request 
 | 1G0 Weather Station view (v1.64): opened from a dimmed header button next to the briefing view button, nothing else | Owner's choice. No #1g0 link |
 | Station dial magnetic north up; runway drawing turned 7° to match; favored end still picked from true wind and true headings | Owner's choice. The pointer sits on the number the AWOS broadcasts; runways drawn from FAA true footprints, so 18/36 shows at about 186° magnetic |
 | Station wind as large numbers above the dial, not a speed gauge | Owner's choice. The runway drawing fills the dial center, so the numbers go above it |
-| Station dial shows runway numbers only, no wind components; favored end in green | Owner's choice after seeing the preview |
+| Station dial shows runway numbers only, each at its runway end with no leader lines, and no wind components; favored end in green | Owner's choice after seeing the preview |
 | Station view for computers, classroom displays, tablets, and phones | Owner's choice. Side by side on wide landscape screens, one scrolling column in portrait or under 900 px |
 | Station view keeps Play AWOS Recording; ATIS Relay notice and attribution in a footer that never scrolls away | Owner's choice for the button (no autoplay); the footer meets AGENTS rule 13 |
 | 1G0 METAR-style line (v1.63): no "AUTO" | Owner's catch. The transcript never says it, and the card adds nothing the broadcast didn't say |

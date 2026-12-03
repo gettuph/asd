@@ -57,12 +57,18 @@ test('no pointer, arrow, or components when there is no wind to show (null, calm
   assert.equal(stationWind(null).kind, 'none');
 });
 
-test('every runway label stays inside the dial numerals', () => {
+test('each runway number sits at its own runway end, no leader lines, inside the numerals', () => {
   for (const d of [0, 40, 90, 130, 180, 220, 270, 310]) {
     const svg = stationDialSvg(wx(`wind ${String(d || 360).padStart(3, '0')} at 12`), RWYS, GEO);
-    const pts = [...svg.matchAll(/<text (?:class="[^"]*" )?x="([-\d.]+)" y="([-\d.]+)"[^>]*font-size/g)].map(m => [+m[1], +m[2]]);
-    assert.equal(pts.length, 4, `wind ${d}: ${pts.length} labels (runway numbers only)`);
-    for (const [px, py] of pts) assert.ok(Math.hypot(px - x.SK.cx, py - x.SK.cy) < 205, `wind ${d}: label at ${px},${py}`);
+    assert.doesNotMatch(svg, /sk-leader/);
+    const ends = lines(svg).flatMap(l => [l.a, l.b]);
+    const labels = [...svg.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*font-size[^>]*>([^<]+)<\/text>/g)].map(m => ({ x: +m[1], y: +m[2], t: m[3] }));
+    assert.deepEqual(labels.map(l => l.t).sort(), ['10', '18', '28', '36']);
+    for (const l of labels) {
+      const near = Math.min(...ends.map(e => Math.hypot(e.x - l.x, e.y - l.y)));
+      assert.ok(near < 35, `wind ${d}: ${l.t} is ${near.toFixed(1)} from the nearest runway end`);
+      assert.ok(Math.hypot(l.x - x.SK.cx, l.y - x.SK.cy) < 205, `wind ${d}: ${l.t} inside the numerals`);
+    }
   }
 });
 
