@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.65** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.66** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -66,6 +66,7 @@ Each card shows, in this order:
      - `FEW040` → "Few at 4000 ft"
      - `SCT` → "Scattered at…"
      - `BKN030` → "Broken ceiling at 3000 ft"
+     - The lowest layer is named; if it is few or scattered and a ceiling (the lowest `BKN`, `OVC`, or `VV`) is above it, the ceiling is named too (v1.66): `FEW029 OVC250` → "Few at 2900 ft, overcast ceiling at 25000 ft". The same wording is used on the 1G0 card, the lookup, the Briefing View, and the Weather Station view.
      - `OVC` → "Overcast ceiling at…"
      - `VV` or `OVX` → "Indefinite ceiling at…"
    - Density altitude is pressure altitude plus 120 × (OAT − ISA temperature). Pressure altitude comes from the altimeter setting, and field elevation from the AWC `elev` field.
@@ -245,7 +246,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`.
 | FAA runway footprints | once per page load, served from a 56-day localStorage cache |
 | NWS alerts | 15 min |
 | Winds aloft (Open-Meteo) | 60 min |
-| BG high/low (Open-Meteo) | 60 min |
+| BG high/low (Open-Meteo) | 60 min, and again at 00:01 Bowling Green time so the new day shows at once (v1.66; `msToBGMidnight`, which also lands on 00:01 on daylight-saving nights) |
 | Stale data check | 1 min |
 | Clocks | 1 s |
 

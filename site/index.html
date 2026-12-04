@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.65</title>
+  <title>Aviation Situation Dashboard v1.66</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -575,7 +575,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.65&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.66&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1213,8 +1213,16 @@
       const cover = lowest.cover || lowest.type || "";
       const base = lowest.base ?? lowest.alt ?? null;
       const label = SKY_LABELS[cover] || cover;
-      const isCeiling = ["BKN","OVC","VV","OVX"].includes(cover);
-      return base != null ? `${label}${isCeiling ? " ceiling" : ""} at ${base} ft` : label;
+      const CEIL = ["BKN","OVC","VV","OVX"];
+      const isCeiling = CEIL.includes(cover);
+      const first = base != null ? `${label}${isCeiling ? " ceiling" : ""} at ${base} ft` : label;
+      if (isCeiling) return first;
+      // A few or scattered layer below a ceiling: name the ceiling too (v1.66, "Few at 2900 ft, overcast ceiling at 25000 ft")
+      const ceil = significant.filter(c => CEIL.includes(c.cover || c.type) && (c.base ?? c.alt) != null)
+        .reduce((a, b) => (a && (a.base ?? a.alt) <= (b.base ?? b.alt) ? a : b), null);
+      if (!ceil) return first;
+      const cl = (SKY_LABELS[ceil.cover || ceil.type] || ceil.cover || ceil.type).toLowerCase();
+      return `${first}, ${cl} ceiling at ${ceil.base ?? ceil.alt} ft`;
     }
     function getCat(vis, ceil) {
       const v = vis ?? 999, c = ceil ?? 99999;
@@ -2210,6 +2218,24 @@
     }
 
     // ========== DATA FETCH ==========
+    // Milliseconds until 00:01 next in Bowling Green (America/New_York), from the wall clock there (v1.66)
+    function bgClock(t) {
+      return Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+        .formatToParts(new Date(t)).filter(x => x.type !== "literal").map(x => [x.type, Number(x.value)]));
+    }
+    function msToBGMidnight(now = Date.now()) {
+      const p = bgClock(now);
+      const into = ((p.hour * 60 + p.minute) * 60 + p.second) * 1000 + (now % 1000);
+      let ms = 86400000 - into + 60000;
+      if (ms > 86400000) ms -= 86400000;            // already past midnight but not yet 00:01
+      // Daylight-saving nights are 23 or 25 hours long: land on 00:01 anyway
+      const h = bgClock(now + ms).hour;
+      if (h === 1) ms -= 3600000; else if (h === 23) ms += 3600000;
+      return ms;
+    }
+    function scheduleBGMidnight() {
+      setTimeout(() => { fetchBGForecast(); scheduleBGMidnight(); }, msToBGMidnight());
+    }
     async function fetchBGForecast() {
       try {
         const url = 'https://api.open-meteo.com/v1/forecast' +
@@ -2835,7 +2861,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.65";
+    const CURRENT_VERSION = "v1.66";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -3775,6 +3801,7 @@
     let _dataTimer = setInterval(fetchData, 120000);
     setInterval(refreshCharts, 300000);    // radar / prog / SPC images every 5 min
     setInterval(fetchBGForecast, 3600000); // daily hi/lo — hourly is plenty
+    scheduleBGMidnight();                  // and again just after local midnight, so the new day shows at once (v1.66)
     setInterval(checkTFRs, 300000);
     setInterval(fetchWindsAloft, 3600000); // Winds aloft (Open-Meteo model) hourly
     setInterval(fetchAlerts, 900000);      // NWS alerts every 15 min

@@ -19,7 +19,7 @@ test('skyDesc: wording for clear, layers, ceilings, indefinite', () => {
   assert.equal(skyDesc([]), 'Clear');
   assert.equal(skyDesc([{ cover: 'CLR' }]), 'Clear below 12,000 ft');
   assert.equal(skyDesc([{ cover: 'FEW', base: 5500 }]), 'Few at 5500 ft');
-  assert.equal(skyDesc([{ cover: 'SCT', base: 2500 }, { cover: 'BKN', base: 3800 }]), 'Scattered at 2500 ft');
+  assert.equal(skyDesc([{ cover: 'SCT', base: 2500 }, { cover: 'BKN', base: 3800 }]), 'Scattered at 2500 ft, broken ceiling at 3800 ft');   // v1.66 names the ceiling
   assert.equal(skyDesc([{ cover: 'BKN', base: 800 }]), 'Broken ceiling at 800 ft');
   assert.equal(skyDesc([{ cover: 'OVX', base: 200 }]), 'Indefinite ceiling at 200 ft');
 });
@@ -89,4 +89,25 @@ test('fmtTemp shows C and F; negatives come through signed', () => {
 test('esc escapes &, <, >, "', () => {
   assert.equal(esc('<b a="1">&</b>'), '&lt;b a=&quot;1&quot;&gt;&amp;&lt;/b&gt;');
   assert.equal(esc(null), '');
+});
+
+// v1.66: a few or scattered layer below a ceiling names the ceiling too (the lowest BKN/OVC/VV)
+test('skyDesc names the ceiling above a few or scattered layer', () => {
+  assert.equal(skyDesc([{ cover: 'FEW', base: 2900 }, { cover: 'OVC', base: 25000 }]), 'Few at 2900 ft, overcast ceiling at 25000 ft');
+  assert.equal(skyDesc([{ cover: 'SCT', base: 2500 }, { cover: 'BKN', base: 3800 }, { cover: 'OVC', base: 6000 }]), 'Scattered at 2500 ft, broken ceiling at 3800 ft');
+  assert.equal(skyDesc([{ cover: 'FEW', base: 300 }, { cover: 'VV', base: 500 }]), 'Few at 300 ft, indefinite ceiling at 500 ft');
+  assert.equal(skyDesc([{ cover: 'FEW', base: 1000 }, { cover: 'SCT', base: 2500 }]), 'Few at 1000 ft', 'no ceiling: lowest layer only');
+  assert.equal(skyDesc([{ cover: 'BKN', base: 800 }, { cover: 'OVC', base: 2000 }]), 'Broken ceiling at 800 ft', 'lowest layer is the ceiling');
+  assert.equal(skyDesc([{ cover: 'OVC', base: 9000 }, { cover: 'FEW', base: 1500 }, { cover: 'BKN', base: 4000 }]), 'Few at 1500 ft, broken ceiling at 4000 ft', 'layers out of order');
+});
+
+// v1.66: the Bowling Green high/low refreshes at 00:01 local, including daylight-saving nights
+test('msToBGMidnight lands on 00:01 America/New_York', () => {
+  const at = t => { const ms = ctx.msToBGMidnight(Date.parse(t)); return [new Date(Date.parse(t) + ms).toLocaleString('en-US', { timeZone: 'America/New_York', hourCycle: 'h23' }), Math.round(ms / 60000)]; };
+  assert.deepEqual(at('2026-12-04T04:59:00Z'), ['12/4/2026, 00:01:00', 2]);
+  assert.deepEqual(at('2026-12-04T05:00:30Z'), ['12/4/2026, 00:01:00', 1], 'just after midnight: still today');
+  assert.deepEqual(at('2026-12-04T05:01:30Z')[0], '12/5/2026, 00:01:00');
+  assert.deepEqual(at('2026-07-04T12:00:00Z')[0], '7/5/2026, 00:01:00', 'summer (EDT)');
+  assert.deepEqual(at('2026-03-08T06:30:00Z')[0], '3/9/2026, 00:01:00', 'spring-forward day');
+  assert.deepEqual(at('2026-11-01T04:30:00Z')[0], '11/2/2026, 00:01:00', 'fall-back day');
 });
