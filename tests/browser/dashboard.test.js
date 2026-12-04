@@ -250,3 +250,30 @@ test('header fits a 360 px phone with the weather station button', async () => {
     assert.ok(r[0] <= 360 && r[1] <= 360, `header ${r}`);
   } finally { await d.close(); }
 });
+
+test('Weather Station header shows the main header\'s background and precipitation, only while open (v1.67)', async () => {
+  const d = await openDashboard();
+  try {
+    const p = d.page;
+    const setWx = raw => p.evaluate(raw => { const k = weatherData.metars.find(m => m.icaoId === 'KTOL'); _lastThemeKey = null; applyHeaderTheme({ ...k, rawOb: raw }); }, raw);
+    const ink = sel => p.evaluate(sel => { const c = document.querySelector(sel); if (!c || !c.width) return 0; const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < x.length; i += 4) if (x[i] > 20) n++; return n; }, sel);
+    await setWx('METAR KTOL 041452Z 27012KT 3SM SN OVC012 M02/M04 A2990');
+    await p.evaluate(() => openStationModal());
+    await p.waitForTimeout(500);
+    assert.ok(await ink('#stationHead > canvas') > 200, 'snow in the station header');
+    assert.equal(await p.$eval('#stationHead', h => h.style.background), await p.$eval('.header', h => h.style.background), 'same background as the main header');
+    await setWx('METAR KTOL 041452Z 27012KT 5SM +RA OVC020 08/06 A2990');   // changes while open
+    await p.waitForTimeout(500);
+    assert.deepEqual(await p.evaluate(() => _fxState.precip), ['rain', 110]);
+    assert.ok(await ink('#stationHead > canvas') > 200, 'rain in the station header');
+    await setWx('METAR KTOL 041452Z 27012KT 10SM CLR 08/06 A2990');
+    await p.waitForTimeout(300);
+    assert.equal(await ink('#stationHead > canvas'), 0, 'nothing when it stops');
+    await setWx('METAR KTOL 041452Z 27012KT 3SM SN OVC012 M02/M04 A2990');
+    await p.evaluate(() => closeStationModal());
+    await p.waitForTimeout(300);
+    assert.equal(await ink('#stationHead > canvas'), 0, 'station header animation stops when the view closes');
+    assert.ok(await ink('.header > canvas') > 200, 'main header keeps snowing');
+    assert.deepEqual(d.state.errors, []);
+  } finally { await d.close(); }
+});

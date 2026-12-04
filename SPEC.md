@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.66** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.67** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -163,7 +163,7 @@ Shown in this order:
 
 ## 8. Header weather theme
 
-The header theme is based only on the KTOL METAR body, before `RMK`.
+The header theme is based only on the KTOL METAR body, before `RMK`. The 1G0 Weather Station title bar shows the same theme and animation (§9b, v1.67).
 
 - **Season palette:** winter steel blue, spring forest green, summer navy-blue, fall amber. It turns darker after 8 PM ET.
 - **Condition overrides:** MVFR, IFR, LIFR, thunderstorm or CB, snow, dense fog, and an active Air Quality Alert each have their own gradient. Gradients fade over 2 seconds.
@@ -201,6 +201,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`.
 
 - Opened by the dimmed compass icon to the right of the briefing view icon. Closes with ×, Escape, or the icon. The icon goes to full brightness while the view is open.
 - Top warning, verbatim, as in the briefing view. Title "1G0 Weather Station", local and Zulu clock.
+- **Header weather (v1.67):** the title bar follows the main header (§8): the same background, white text, and the same rain, snow, and lightning animation, all from the KTOL METAR. Its animation (`makeHeaderFx` on `#stationHead`) is made the first time the view opens and runs only while the view is open; the main header's animation is unchanged.
 - **Who it's for (owner, v1.64):** computers, classroom displays (1920×1080, 2560×1440, 4K), tablets, and phones.
 - **Data:** the same 1G0 AWOS report as the card (`awosShown`). It adds no requests. It re-renders when the AWOS refreshes, when the recording's play state changes, and every 30 s for the report age.
 - **Wind pane** (header "Wind" / "Magnetic"):

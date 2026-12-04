@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.66</title>
+  <title>Aviation Situation Dashboard v1.67</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -479,6 +479,9 @@
        scrolls but the AWOS pane if it must. Portrait and narrow screens: one column, the view scrolls. */
     .stn { display:none; position:fixed; inset:0; z-index:9998; background:var(--bg); color:var(--text); flex-direction:column; }
     .stn.active { display:flex; }
+    /* Station header (v1.67): the main header's weather background and animation canvas behind the title and clock */
+    .stn .brief-head { position:relative; transition:background 2s ease; }
+    .stn .brief-head > :not(canvas) { position:relative; z-index:1; }
     .stn-disc { background:var(--caution-border); color:#1a2332; text-align:center; padding:8px 14px; font-size:14px; font-weight:600; line-height:1.4; flex-shrink:0; }
     .stn-grid { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:12px; padding:12px; }
     .stn-pane { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); min-height:0; min-width:0; display:flex; flex-direction:column; overflow:hidden; }
@@ -575,7 +578,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.66&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.67&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -2861,7 +2864,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.66";
+    const CURRENT_VERSION = "v1.67";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -3153,11 +3156,13 @@
       document.body.style.overflow = 'hidden';
       renderStationModal();
       updateStationClock();
+      stationFxStart();
       document.getElementById('stationBtn').style.opacity = '1';
     }
     function closeStationModal() {
       if (!stationOpen()) return;
       document.getElementById('stationModal').classList.remove('active');
+      stationFxStop();
       if (!briefOpen()) document.body.style.overflow = '';
       document.getElementById('stationBtn').style.opacity = '0.55';
     }
@@ -3509,8 +3514,9 @@
     })();
 
     // ========== HEADER PRECIPITATION + LIGHTNING ANIMATION ==========
-    (function () {
-      const hdr = document.querySelector('.header');
+    // One animation per header: the main header, and (v1.67) the 1G0 Weather Station header, which shows
+    // the same precipitation and lightning as the main header while the view is open.
+    function makeHeaderFx(hdr) {
       const cvs = document.createElement('canvas');
       cvs.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;-webkit-transform:translateZ(0);transform:translateZ(0)';
       hdr.insertBefore(cvs, hdr.firstChild);
@@ -3520,9 +3526,12 @@
 
       function resize() {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const wasEmpty = !cvs._w;
         cvs.width = Math.round(hdr.offsetWidth * dpr); cvs.height = Math.round(hdr.offsetHeight * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // draw in CSS pixels
         cvs._w = hdr.offsetWidth; cvs._h = hdr.offsetHeight;
+        // A header that was hidden (0 × 0) spreads its particles again once it has a size
+        if (wasEmpty && cvs._w && fx) ptcls = fx === 'rain' ? mkRain(ptcls.length) : mkSnow(ptcls.length);
       }
       resize();
       new ResizeObserver(resize).observe(hdr);
@@ -3622,34 +3631,67 @@
         animId = active ? requestAnimationFrame(tick) : null;
       }
 
-      window.startPrecip = function (type, n) {
+      const api = {};
+      api.startPrecip = function (type, n) {
         if (fx === type && ptcls.length === n) return;
         if (animId) { cancelAnimationFrame(animId); animId = null; }
         fx = type;
-        ptcls = type === 'rain' ? mkRain(n) : mkSnow(n);
         resize();
+        ptcls = type === 'rain' ? mkRain(n) : mkSnow(n);
         tick();
       };
-      window.stopPrecip = function () {
+      api.stopPrecip = function () {
         fx = null; ptcls = [];
         if (!ltgCfg && !ltgStrikes.length) {
           if (animId) { cancelAnimationFrame(animId); animId = null; }
           ctx.clearRect(0, 0, cvs._w, cvs._h);
         }
       };
-      window.startLightning = function (cfg) {
+      api.startLightning = function (cfg) {
         if (ltgTimer) { clearTimeout(ltgTimer); ltgTimer = null; }
         ltgCfg = cfg;
         ltgStrikes = [];
         scheduleLtg();
         if (!animId) tick();
       };
-      window.stopLightning = function () {
+      api.stopLightning = function () {
         if (ltgTimer) { clearTimeout(ltgTimer); ltgTimer = null; }
         ltgCfg = null;
         ltgStrikes = [];
       };
-    })();
+      return api;
+    }
+    const _hdrFx = makeHeaderFx(document.querySelector('.header'));
+    // The station header's animation is made the first time the view opens (its markup comes after this
+    // script) and runs only while the view is open; _fxState remembers what the main header is showing.
+    let _stnFx = null;
+    const _fxState = { precip: null, ltg: null };
+    const _stnFxOn = () => !!_stnFx && stationOpen();
+    window.startPrecip = (type, n) => { _fxState.precip = [type, n]; _hdrFx.startPrecip(type, n); if (_stnFxOn()) _stnFx.startPrecip(type, n); };
+    window.stopPrecip = () => { _fxState.precip = null; _hdrFx.stopPrecip(); if (_stnFx) _stnFx.stopPrecip(); };
+    window.startLightning = cfg => { _fxState.ltg = cfg; _hdrFx.startLightning(cfg); if (_stnFxOn()) _stnFx.startLightning(cfg); };
+    window.stopLightning = () => { _fxState.ltg = null; _hdrFx.stopLightning(); if (_stnFx) _stnFx.stopLightning(); };
+    // Station header: the main header's background and white text, then its precipitation and lightning
+    function paintStationHead() {
+      const h = document.getElementById('stationHead'), main = document.querySelector('.header');
+      if (!h || !main || !main.style.background) return;
+      h.style.background = main.style.background;
+      h.style.color = 'rgba(255,255,255,0.95)';
+      h.style.borderBottomColor = 'transparent';
+      document.getElementById('stationClock').style.color = 'rgba(255,255,255,0.75)';
+      h.querySelectorAll('.icon-btn').forEach(btn => { btn.style.color = 'rgba(255,255,255,0.85)'; btn.style.background = 'rgba(255,255,255,0.1)'; });
+    }
+    function stationFxStart() {
+      paintStationHead();
+      if (!_stnFx) _stnFx = makeHeaderFx(document.getElementById('stationHead'));
+      if (_fxState.precip) _stnFx.startPrecip(..._fxState.precip); else _stnFx.stopPrecip();
+      if (_fxState.ltg) _stnFx.startLightning(_fxState.ltg); else _stnFx.stopLightning();
+    }
+    function stationFxStop() {
+      if (!_stnFx) return;
+      _stnFx.stopLightning();
+      _stnFx.stopPrecip();
+    }
 
     // ========== HEADER WEATHER / SEASON THEME ==========
     // Rollback: remove this function, its call in render(), and the CSS transition on .header.
@@ -3726,6 +3768,7 @@
         btn.style.color = 'rgba(255,255,255,0.85)';
         btn.style.background = 'rgba(255,255,255,0.1)';
       });
+      paintStationHead();   // the 1G0 Weather Station header follows the main header (v1.67)
 
       // Precipitation particle animation
       // Same RMK-split approach — only check METAR body for precipitation
@@ -3863,7 +3906,7 @@
   <!-- 1G0 Weather Station (full screen, v1.64): wind dial with the runways, and the 1G0 AWOS -->
   <div class="stn" id="stationModal" role="dialog" aria-modal="true" aria-label="1G0 Weather Station">
     <div class="stn-disc">⚠️ This information is for situational awareness only. It must not be used for official flight planning. Always obtain a proper weather briefing through approved sources.</div>
-    <div class="brief-head">
+    <div class="brief-head" id="stationHead">
       <h2>1G0 Weather Station</h2>
       <div style="display:flex;align-items:center;gap:8px">
         <span id="stationClock" style="font-family:var(--mono);font-size:14px;color:var(--text-muted)"></span>
