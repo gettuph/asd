@@ -66,9 +66,9 @@ Each card shows, in this order:
      - `FEW040` → "Few at 4000 ft"
      - `SCT` → "Scattered at…"
      - `BKN030` → "Broken ceiling at 3000 ft"
-     - The lowest layer is named; if it is few or scattered and a ceiling (the lowest `BKN`, `OVC`, or `VV`) is above it, the ceiling is named too (v1.66): `FEW029 OVC250` → "Few at 2900 ft, overcast ceiling at 25000 ft". The same wording is used on the 1G0 card, the lookup, the Briefing View, and the Weather Station view.
      - `OVC` → "Overcast ceiling at…"
      - `VV` or `OVX` → "Indefinite ceiling at…"
+     - The lowest layer is named; if it is few or scattered and a ceiling (the lowest `BKN`, `OVC`, or `VV`) is above it, the ceiling is named too (v1.66): `FEW029 OVC250` → "Few at 2900 ft, overcast ceiling at 25000 ft". The same wording is used on the 1G0 card, the lookup, the Briefing View, and the Weather Station view.
    - Density altitude is pressure altitude plus 120 × (OAT − ISA temperature). Pressure altitude comes from the altimeter setting, and field elevation from the AWC `elev` field.
 4. **TAF** (tap to expand): each line is colored by flight category (VFR green, MVFR blue, IFR red, LIFR purple).
    - Visibility parsing must handle fractions and `M1/4SM`, and must not read times as visibility.
