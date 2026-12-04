@@ -67,6 +67,7 @@ These came out of the decisions made while building the app. When a new request 
 | Station view for computers, classroom displays, tablets, and phones | Owner's choice. Side by side on wide landscape screens, one scrolling column in portrait or under 900 px |
 | Station view keeps Play AWOS Recording; ATIS Relay notice and attribution in a footer that never scrolls away | Owner's choice for the button (no autoplay); the footer meets AGENTS rule 13 |
 | 1G0 METAR-style line (v1.63): no "AUTO" | Owner's catch. The transcript never says it, and the card adds nothing the broadcast didn't say |
+| 1G0 sensor outages (v1.65) shown as METAR remark codes (`TSNO`, `FZRANO`, `PNO`, `PWINO`) | Owner chose this over dropping them. The decoder had read "thunderstorm information not available" as a thunderstorm; the codes are how a real METAR reports an outage, and the broadcast actually says it |
 | 1G0 wind shown magnetic; converted to true (7° W) only for the runway sketch | AWOS voice winds are magnetic, METARs and the sketch are true; showing the broadcast number matches what pilots hear on 120.725 |
 | Runway geometry from the FAA footprint layer, runways only | Taxiways and aprons add clutter without helping the wind picture; FAA data beats a hand-kept heading table (it caught two wrong headings and one wrong airport position) |
 | Netlify `_redirects` reverse proxy for AWC, NWS, and FAA TFR data | Third-party CORS proxies caused 30-second loads and outages |

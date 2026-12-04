@@ -322,3 +322,32 @@ test('METAR-style line has no AUTO (it is not in the transcript)', () => {
   assert.equal(m.rawOb, '1G0 012319Z 13004KT 10SM CLR 05/02 A3020');
   assert.doesNotMatch(m.rawOb, /AUTO/);
 });
+
+// v1.65: sensor-outage phrases are METAR remark codes, never present weather
+test('sensor outages become TSNO / FZRANO / PNO / PWINO, not weather', () => {
+  const base = 'WOOD AWOS 2355 Z. Wind 090 at 6. Visibility 10. Clear below 12000. Temperature 3, dew point 3, altimeter 3010.';
+  const at = Date.parse('2026-12-03T23:55:00Z');
+  const tail = extra => { const m = P(`${base} ${extra}`, at); return m && m.rawOb.replace(/^1G0 032355Z /, ''); };
+  assert.equal(tail('Thunderstorm information not available.'), '09006KT 10SM CLR 03/03 A3010 RMK TSNO');
+  assert.equal(tail('Lightning information not available.'), '09006KT 10SM CLR 03/03 A3010 RMK TSNO');
+  assert.equal(tail('Remarks, lightning missing.'), '09006KT 10SM CLR 03/03 A3010 RMK TSNO');
+  assert.equal(tail('Thunderstorm sensor inoperative.'), '09006KT 10SM CLR 03/03 A3010 RMK TSNO');
+  assert.equal(tail('Freezing rain information not available.'), '09006KT 10SM CLR 03/03 A3010 RMK FZRANO');
+  assert.equal(tail('Precipitation information not available.'), '09006KT 10SM CLR 03/03 A3010 RMK PNO');
+  assert.equal(tail('Present weather information not available.'), '09006KT 10SM CLR 03/03 A3010 RMK PWINO');
+  assert.equal(tail('Thunderstorm information not available. Freezing rain information not available.'), '09006KT 10SM CLR 03/03 A3010 RMK TSNO FZRANO');
+  assert.equal(tail('Thunderstorm information not available. Lightning missing.'), '09006KT 10SM CLR 03/03 A3010 RMK TSNO', 'one TSNO');
+  const m = P(`${base} Thunderstorm information not available.`, at);
+  assert.equal(m.wxString, null, 'no present weather');
+  // an outage said between the visibility and the temperature doesn't break the sky
+  assert.equal(P('WOOD AWOS 2355 Z. Wind 090 at 6. Visibility 10. Lightning missing. Clear below 12000. Temperature 3, dew point 3, altimeter 3010.', at).rawOb,
+    '1G0 032355Z 09006KT 10SM CLR 03/03 A3010 RMK TSNO');
+  // real weather still decodes, with a sensor outage alongside it
+  assert.equal(tail('Light rain. Thunderstorm information not available.'), '09006KT 10SM -RA CLR 03/03 A3010 RMK TSNO');
+});
+
+test('weather said to be absent, ending, or beginning is shown as received (not decoded)', () => {
+  const base = 'WOOD AWOS 2355 Z. Wind 090 at 6. Visibility 10. Clear below 12000. Temperature 3, dew point 3, altimeter 3010.';
+  for (const extra of ['No thunderstorms.', 'Rain ended.', 'Snow began 2340.', 'Thunderstorm ended.', 'No lightning.'])
+    assert.equal(P(`${base} ${extra}`), null, extra);
+});
