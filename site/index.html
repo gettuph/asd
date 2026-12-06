@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.69</title>
+  <title>Aviation Situation Dashboard v1.70</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -578,7 +578,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.69&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.70&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1614,7 +1614,13 @@
         const v = mm[2] ? Number(mm[2]) / 100 : Number(mm[3]);
         return v >= 27 && v <= 32 ? { v } : null;
       });
-      if (!wind || !vis || !sky || !temp || !dewp || !alt) return null;
+      // A transcript that simply ends after the dew point, with no altimeter anywhere in it (the clip or the
+      // transcription stopped early), still decodes, with the altimeter marked missing (owner, v1.70). An
+      // altimeter that is there but can't be read, or anything after the dew point, still fails.
+      const altAbsent = !alt && dewp && !/\baltimeter (?!unverified)/.test(s)
+        && /\bdew ?point (?:temperature )?(?:missing|(?:minus )?\d{1,2}) $/.test(s);
+      const altF = alt || (altAbsent ? { missing: true, absent: true } : null);
+      if (!wind || !vis || !sky || !temp || !dewp || !altF) return null;
       if (temp.v != null && (temp.v < -60 || temp.v > 55)) return null;
       if (dewp.v != null && (dewp.v < -70 || (temp.v != null && dewp.v > temp.v))) return null;
 
@@ -1637,7 +1643,7 @@
       const d = obsMs ? new Date(obsMs) : null;
       // No "AUTO" after the time: the transcript doesn't say it (v1.63)
       const raw = [AWOS_ICAO, d ? `${z2(d.getUTCDate())}${z2(d.getUTCHours())}${z2(d.getUTCMinutes())}Z` : null, windGrp, visGrp, wx.join(" ") || null, skyGrp,
-        `${tt(temp.v)}/${tt(dewp.v)}`, alt.missing ? "A////" : `A${Math.round(alt.v * 100)}`, rmk.length ? "RMK " + rmk.join(" ") : null].filter(Boolean).join(" ");
+        `${tt(temp.v)}/${tt(dewp.v)}`, altF.missing ? "A////" : `A${Math.round(altF.v * 100)}`, rmk.length ? "RMK " + rmk.join(" ") : null].filter(Boolean).join(" ");
       const visib = vis.missing ? null : vis.less ? vis.v : vis.v >= 10 ? "10+" : vis.v;
       const clouds = sky.missing ? null : sky.clouds;
       const ceil = clouds ? getCeil(clouds) : null;
@@ -1648,12 +1654,15 @@
         wdirTrue: typeof wind.dir === "number" ? ((wind.dir + AWOS_MAG_VAR + 360 - 1) % 360) + 1 : null,
         visib, visLess: !!vis.less, visText: vis.missing ? "Visibility missing" : vis.less ? `Less than ${vis.txt} SM` : `${visib} SM`,
         wxString: wx.join(" ") || null, clouds, skyMissing: !!sky.missing,
-        temp: temp.missing ? null : temp.v, dewp: dewp.missing ? null : dewp.v, altim: alt.missing ? null : alt.v,
+        temp: temp.missing ? null : temp.v, dewp: dewp.missing ? null : dewp.v, altim: altF.missing ? null : altF.v, altAbsent: !!altF.absent,
         elev: AWOS_ELEV_FT / 3.28084,
         fltCat: vis.missing || sky.missing ? null : getCat(visib === "10+" ? 10 : visib, ceil),
       };
       return m;
     }
+    // Altimeter for the 1G0 decoded grid: the setting, "Altimeter missing" (said missing), or
+    // "Altimeter not in transcript" (the transcript ended before it; v1.70)
+    function awosAltText(m) { return m.altim != null ? fmtAlt(m.altim) : m.altAbsent ? "Altimeter not in transcript" : "Altimeter missing"; }
     // Wind as broadcast (magnetic) for the card, e.g. "150° magnetic at 5 kt"
     function awosWindText(m) {
       if (!m || m.windMissing) return "Wind missing";
@@ -1798,7 +1807,7 @@
           html += `<div class="awos-label">${esc(AWOS_LABEL)}</div>
           <div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
             wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
-            sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: m.altim != null ? fmtAlt(m.altim) : "Altimeter missing",
+            sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: awosAltText(m),
             temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da });
         }
         if (awosErr) html += `<p class="atis-warn">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
@@ -2879,7 +2888,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.69";
+    const CURRENT_VERSION = "v1.70";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -2957,7 +2966,7 @@
           // badge and label on one line to save height in the shared column
           h += `<div class="awos-brief-top">${m.fltCat ? `<span class="cat-badge cat-${m.fltCat}" style="font-size:14px;padding:3px 10px">${m.fltCat}</span>` : ''}${alerts}<span class="awos-label">${esc(AWOS_LABEL)}</span></div><div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
             wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
-            sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: m.altim != null ? fmtAlt(m.altim) : "Altimeter missing",
+            sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: awosAltText(m),
             temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da: fmtDA(m.temp, m.altim, m.elev) });
         } else {
           if (alerts) h += `<div style="display:flex;gap:10px;margin-bottom:10px">${alerts}</div>`;
@@ -3128,7 +3137,7 @@
         if (top) h += `<div class="stn-top">${top}</div>`;
         if (m) h += `<div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
           wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
-          sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: m.altim != null ? fmtAlt(m.altim) : "Altimeter missing",
+          sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: awosAltText(m),
           temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da: fmtDA(m.temp, m.altim, m.elev) });
         if (tx.warnings.length) h += `<p class="atis-warn stn-msg">${esc(tx.warnings.join(" "))}</p>`;
         if (awosErr) h += `<p class="atis-warn stn-msg">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;

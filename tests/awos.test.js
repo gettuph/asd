@@ -37,7 +37,9 @@ test('garbled, conflicting, or impossible transcripts are not decoded (transcrip
   assert.equal(P(GARBLED), null);
   assert.equal(P('wind 150 at 5. visibility 10. clear below 12000. temperature 6. dew point 1. altimeter 3020. wind 160 at 5. visibility 10. clear below 12000. temperature 6. dew point 1. altimeter 3020.'), null, 'loop repeated with a different wind');
   assert.equal(P('wind 150 at 5 visibility 10 clear below 12000 temperature 6 dew point 8 altimeter 3020'), null, 'dew point above temperature');
-  assert.equal(P('wind 150 at 5 visibility 10 clear below 12000 temperature 6 dew point 1'), null, 'no altimeter');
+  // ending after the dew point with no altimeter decodes since v1.70 (altimeter marked missing); see the v1.70 test
+  assert.match(P('wind 150 at 5 visibility 10 clear below 12000 temperature 6 dew point 1').rawOb, / A\/\/\/\/$/, 'no altimeter: A//// since v1.70');
+  assert.equal(P('wind 150 at 5 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter'), null, 'altimeter said but no number');
   assert.equal(P('wind 150 at 5 visibility 10 temperature 6 dew point 1 altimeter 3020'), null, 'no sky condition');
   assert.equal(P('wind 155 at 5 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020'), null, 'wind direction not in tens');
   assert.equal(P('wind 150 at 5 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3520'), null, 'altimeter out of range');
@@ -371,4 +373,27 @@ test('visibility "2 and 1 half" and other numeral + fraction-word forms', () => 
   assert.equal(P('WOOD AWOS 0215 Z, wind 080 at 10, visibility 1 5, clear below 12000, temperature 9, dew point 8, altimeter 3013.', at), null, 'garbled visibility still refused');
   // "and" between two directions is untouched
   assert.match(P('WOOD AWOS 0215 Z, wind 200 at 8, wind variable between 170 and 240, visibility 10, clear below 12000, temperature 9, dew point 8, altimeter 3013.', at).rawOb, / 170V240 /);
+});
+
+// v1.70: a transcript that ends after the dew point (no altimeter at all) decodes with the altimeter missing
+test('transcript ending after the dew point decodes with "Altimeter not in transcript"', () => {
+  const REAL_0531 = 'Altimeter unverified. METAR unavailable. WOOD COUNTY Regional AWOS, 0531 Z, weather, wind 080 at 6, visibility 4, mist, ceiling 300 OVC, temperature 9, dew point 9.';
+  const at = Date.parse('2026-12-06T05:31:00Z');
+  const m = P(REAL_0531, at);
+  assert.equal(m.rawOb, '1G0 060531Z 08006KT 4SM BR OVC003 09/09 A////');
+  assert.equal(m.altim, null);
+  assert.equal(m.altAbsent, true);
+  assert.equal(m.fltCat, 'LIFR', 'flight category still shown');
+  assert.equal(ctx.awosAltText(m), 'Altimeter not in transcript');
+  // said missing keeps its own wording
+  const said = P(REAL_0531.replace('dew point 9.', 'dew point 9, altimeter missing.'), at);
+  assert.equal(said.rawOb, '1G0 060531Z 08006KT 4SM BR OVC003 09/09 A////');
+  assert.equal(ctx.awosAltText(said), 'Altimeter missing');
+  assert.equal(said.altAbsent, false);
+  // still refused: an altimeter that is there but unreadable, anything after the dew point, or another field gone
+  assert.equal(P(REAL_0531.replace('dew point 9.', 'dew point 9, altimeter 30.'), at), null, 'unreadable altimeter');
+  assert.equal(P(REAL_0531.replace('dew point 9.', 'dew point 9, remarks density altitude 500.'), at), null, 'more after the dew point');
+  assert.equal(P(REAL_0531.replace(', dew point 9.', '.'), at), null, 'ends after the temperature (dew point gone too)');
+  assert.equal(P(REAL_0531.replace('visibility 4, ', ''), at), null, 'visibility gone');
+  assert.equal(P(REAL_0531.replace('dew point 9.', 'dew point 9, temperature 9, altimeter.'), at), null);
 });
