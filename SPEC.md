@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.68** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.69** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -252,7 +252,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`. The 1G0 Wea
 | Clocks | 1 s |
 
 - **Pull-to-refresh** (touch): pulling 75 px or more reloads the page. Short pulls, `touchcancel`, and drags inside modals, maps, iframes, or scrolled areas reset without reloading.
-- **Refresh button:** triggers a data refresh.
+- **Refresh button:** triggers a data refresh. Its icon spins while the refresh runs and for at least 1 second (`REFRESH_SPIN_MIN_MS`, v1.69), so a press is always visible even when the data comes back from cache in milliseconds.
 - **Catching up (v1.51):** a full refresh (the same as the Refresh button) runs when the computer wakes from sleep (the page notices a gap of more than 90 s between its 15-s ticks), when a page is restored from the back/forward cache, when the network comes back, and when the stale check finds our copy out of date. Showing the tab or focusing the window refreshes only what is out of date (weather older than 60 s; winds aloft older than an hour or past its valid time). Resume refreshes are at most one per 30 s. A fetch cycle that has run for over 60 s (e.g. a request stalled during sleep) is abandoned and a new one starts; every AWC request's timeout stays armed until its body is read.
 - **Load order (v1.45):** the five AWC requests start together and each product is shown as soon as it arrives (`renderSoon` coalesces renders), so airport cards appear when the METARs land instead of waiting for the slowest product; the status line and outage logic run once all five settle. Charts (radar, prog, SPC images) and Special Use Airspace start at page load, not after the weather data.
 

@@ -42,6 +42,7 @@ It takes about a minute and checks:
 10. 1G0 Weather Station at 390×844 and 820×1180 (portrait): one column, wind pane first, square dial, no sideways scroll, footer on screen.
 11. The header fits a 360 px phone with the station button.
 12. 1G0 Weather Station header (v1.67): the main header's background, and its snow or rain while the view is open (including a change while open); nothing once the weather clears; the station animation stops when the view closes while the main header keeps going.
+13. The refresh icon spins at once on a press and for about a second (v1.69).
 
 **Saved data.** `tests/browser/fixtures/capture.json` holds one real page load's data (AWC, NWS alerts, TFRs, FAA runway and SUA layers, Open-Meteo), and the page clock is fixed at that capture time. Nothing from ATIS Relay is saved, because its terms forbid keeping an archive; `harness.js` makes up a 1G0 AWOS reply in the same shape. Images get a placeholder. If the app starts calling a new data address, test 1 fails with "no saved fixture"; refresh the data from the live site with:
 

@@ -277,3 +277,23 @@ test('Weather Station header shows the main header\'s background and precipitati
     assert.deepEqual(d.state.errors, []);
   } finally { await d.close(); }
 });
+
+test('refresh icon spins for at least about a second, even when data comes back at once (v1.69)', async () => {
+  const d = await openDashboard();
+  try {
+    await d.page.waitForFunction(() => document.querySelector('#refreshBtn svg').style.animation === '', null, { timeout: 5000 });   // the load's own spin has ended
+    const log = await d.page.evaluate(async () => {
+      const svg = document.querySelector('#refreshBtn svg'); const out = []; const t0 = performance.now();
+      const mo = new MutationObserver(() => out.push([Math.round(performance.now() - t0), svg.style.animation ? 'on' : 'off']));
+      mo.observe(svg, { attributes: true, attributeFilter: ['style'] });
+      document.getElementById('refreshBtn').click();
+      await new Promise(r => setTimeout(r, 2500)); mo.disconnect();
+      return out;
+    });
+    const on = log.find(e => e[1] === 'on'), off = log.filter(e => e[1] === 'off').pop();
+    assert.ok(on && on[0] < 100, `spin starts at once: ${JSON.stringify(log)}`);
+    assert.ok(off && off[0] - on[0] >= 950 && off[0] - on[0] < 1600, `spin lasts about a second: ${JSON.stringify(log)}`);
+    assert.equal(await d.page.$eval('#refreshBtn svg', s => s.style.animation), '', 'and then stops');
+    assert.deepEqual(d.state.errors, []);
+  } finally { await d.close(); }
+});

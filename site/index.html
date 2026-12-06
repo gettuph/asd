@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.68</title>
+  <title>Aviation Situation Dashboard v1.69</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -578,7 +578,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.68&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.69&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -2270,6 +2270,18 @@
       setTimeout(() => { _renderQueued = false; render(); }, 0);
     }
     let _fetchStartedAt = 0;
+    // Refresh icon spin: on while a refresh runs, and for at least REFRESH_SPIN_MIN_MS, so a press is
+    // always visibly acknowledged even when the data comes back from cache in a few milliseconds (v1.69)
+    const REFRESH_SPIN_MIN_MS = 1000;
+    let _spinStart = 0, _spinStopTimer = null;
+    function refreshSpin(on) {
+      const svg = document.getElementById("refreshBtn").querySelector("svg");
+      clearTimeout(_spinStopTimer);
+      if (on) { _spinStart = Date.now(); svg.style.animation = "spin 0.6s linear infinite"; return; }
+      const left = REFRESH_SPIN_MIN_MS - (Date.now() - _spinStart);
+      if (left <= 0) svg.style.animation = "";
+      else _spinStopTimer = setTimeout(() => { svg.style.animation = ""; }, left);
+    }
     function fetchData() {
       // Coalesce overlapping calls — but never wait on a cycle that has run for over a minute
       // (e.g. a request that stalled while the computer slept); start a fresh one instead (v1.51)
@@ -2282,7 +2294,7 @@
     }
     async function _fetchDataInner() {
       if (document.hidden && weatherData.lastFetch) return; // resume on visibilitychange
-      document.getElementById("refreshBtn").querySelector("svg").style.animation = "spin 0.6s linear infinite";
+      refreshSpin(true);
       try {
         // Each product is shown as soon as it arrives (v1.45), so a slow PIREP or TAF request no
         // longer holds back the airport cards. Last-known-good data is kept for any product whose
@@ -2333,7 +2345,7 @@
         document.getElementById("status").textContent = `Error fetching data: ${e.message}`;
         document.getElementById("status").style.color = 'var(--ifr)';
       }
-      document.getElementById("refreshBtn").querySelector("svg").style.animation = "";
+      refreshSpin(false);
       render();
       checkStaleMETARs();
     }
@@ -2867,7 +2879,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.68";
+    const CURRENT_VERSION = "v1.69";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
