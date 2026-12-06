@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.67</title>
+  <title>Aviation Situation Dashboard v1.68</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -578,7 +578,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.67&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.68&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1461,6 +1461,9 @@
       s = " " + s + " ";
       s = s.replace(/ (?:one|a) half /g, " 1/2 ").replace(/ (?:one|a) (?:quarter|fourth) /g, " 1/4 ").replace(/ three (?:quarters|fourths) /g, " 3/4 ")
            .replace(/ (one|three|five|seven) eighths? /g, (_, n) => ` ${AWOS_NUM[n]}/8 `).replace(/ one sixteenth /g, " 1/16 ");
+      // A numeral with a fraction word ("2 and 1 half", "3 quarters"; v1.68)
+      s = s.replace(/ 1 half /g, " 1/2 ").replace(/ 1 (?:quarter|fourth) /g, " 1/4 ").replace(/ 3 (?:quarters|fourths) /g, " 3/4 ")
+           .replace(/ ([1357]) eighths? /g, " $1/8 ").replace(/ 1 sixteenth /g, " 1/16 ");
       // Spoken numbers: single digits run together ("one five zero" -> 150); "thousand"/"hundred" scale
       // ("one two thousand" -> 12000, "four thousand one hundred" -> 4100, "2 thousand 500" -> 2500).
       // Written numbers next to each other stay separate ("few 2500 4100 broken").
@@ -2864,7 +2867,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.67";
+    const CURRENT_VERSION = "v1.68";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());

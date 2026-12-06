@@ -351,3 +351,24 @@ test('weather said to be absent, ending, or beginning is shown as received (not 
   for (const extra of ['No thunderstorms.', 'Rain ended.', 'Snow began 2340.', 'Thunderstorm ended.', 'No lightning.'])
     assert.equal(P(`${base} ${extra}`), null, extra);
 });
+
+// v1.68: a numeral with a fraction word ("2 and 1 half") — the real 0215Z report from 2026-12-06
+test('visibility "2 and 1 half" and other numeral + fraction-word forms', () => {
+  const REAL_0215 = 'Altimeter unverified. METAR unavailable. WOOD COUNTY Regional AWOS, 0215 Z, weather, wind 080 at 10, visibility, 2 and 1 half, mist, ceiling 300 OVC, temperature 9, dew point 8, altimeter 3013.';
+  const at = Date.parse('2026-12-06T02:15:00Z');
+  const m = P(REAL_0215, at);
+  assert.equal(m.rawOb, '1G0 060215Z 08010KT 2 1/2SM BR OVC003 09/08 A3013');
+  assert.equal(m.fltCat, 'LIFR');
+  const vis = v => { const r = P(`WOOD AWOS 0215 Z, wind 080 at 10, visibility ${v}, clear below 12000, temperature 9, dew point 8, altimeter 3013.`, at); return r && r.rawOb.split(' ')[3] + (r.rawOb.split(' ')[4].endsWith('SM') ? ' ' + r.rawOb.split(' ')[4] : ''); };
+  assert.equal(vis('1 half'), '1/2SM');
+  assert.equal(vis('1 quarter'), '1/4SM');
+  assert.equal(vis('3 quarters'), '3/4SM');
+  assert.equal(vis('1 and 3 quarters'), '1 3/4SM');
+  assert.equal(vis('5 eighths'), '5/8SM');
+  assert.equal(vis('1 sixteenth'), '1/16SM');
+  assert.equal(vis('two and one half'), '2 1/2SM', 'fully spoken still works');
+  assert.equal(vis('2 and 1/2'), '2 1/2SM', 'written fraction still works');
+  assert.equal(P('WOOD AWOS 0215 Z, wind 080 at 10, visibility 1 5, clear below 12000, temperature 9, dew point 8, altimeter 3013.', at), null, 'garbled visibility still refused');
+  // "and" between two directions is untouched
+  assert.match(P('WOOD AWOS 0215 Z, wind 200 at 8, wind variable between 170 and 240, visibility 10, clear below 12000, temperature 9, dew point 8, altimeter 3013.', at).rawOb, / 170V240 /);
+});
