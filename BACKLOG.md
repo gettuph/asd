@@ -10,7 +10,7 @@ Nothing right now.
 
 ## Needs a decision
 
-Nothing right now.
+When a METAR hasnt updated for more that 6 hours, check notams to see if the AWOS/ASOS is out of service. Determine the return to service time and display a banner with the NOTAM number and Out of Service message. 
 
 ## Fixes and cleanup
 
