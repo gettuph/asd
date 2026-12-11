@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.70** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v1.71** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -58,6 +58,7 @@ Each card shows, in this order:
 1. **Header:** ICAO code, name, flight-category badge, and observation age.
    - Age color: green for 60 min or less, yellow for 61–74 min, red for 75 min or more.
    - NWS alert badges sit on the right.
+   - **Old reports (v1.71; `isOldReport`, `OLD_REPORT_MIN` = 180):** once the report is 3 hours or more past its observation time, the card shows "No new report in over 3 hours" above the report, and the raw METAR, decoded fields, and runway-winds sketch are grayed out (`.rpt-old`: half opacity, grayscale; still readable). The flight-category badge turns gray (`.cat-old`). The observation time and red age, the TAF, D-ATIS, and the stale banner are unchanged. Same rule on the 1G0 card (§7) and the briefing view's 1G0 pane (§9). It clears on the next render once a newer report arrives.
 2. **Raw METAR:** monospace, not color-coded. It wraps only at spaces, never in the middle of a group.
 3. **Decoded fields:** wind, visibility, sky, altimeter, temperature/dewpoint, and density altitude.
    - Sky wording:
@@ -111,6 +112,7 @@ Wood County's AWOS-3PT (120.725) isn't long-line disseminated. The owner's recei
 7. **Station line** (v1.56; in the attribution line with a pip since v1.58; `awosStationLine`, `awosStationHtml`): "Station: last report 2251Z" followed by a coloured pip for the report's age: green 0–30 min, yellow 31–74 min, red 75 min or more, which adds "— may be offline" in red (75 = `AWOS_STALE_MIN`, the same cutoff as the stale warning). The pip's tooltip and screen-reader label give the age ("6 min ago", "just now"). After a reply with no transcript and no kept report: "Station: no recent report" with a red pip. Not shown while loading or when the relay failed with nothing cached (that message is already on the card). It is inferred from report times only: ATIS Relay has no station-status field, a phone request from the website also makes a report, and the station's upload timing isn't documented (see BACKLOG: 1G0 station status).
 
 - **Last good report:** a reply with no transcript (ATIS Relay returns one only for the past hour) keeps the last report on the card; after 24 h it is dropped. Failed fetch: "Couldn't refresh 1G0 AWOS (reason). Showing the report received HHMMZ."; nothing yet: "Loading 1G0 AWOS…" or "1G0 AWOS unavailable right now (reason)."; no report: "No 1G0 AWOS report from the last hour."
+- **Old report (v1.71):** at 3 hours, as on the METAR cards (§4): "No new report in over 3 hours", and the METAR-style line, decoded fields, transcript text, and runway sketch are grayed out, with a gray category badge. ATIS Relay's notice, the attribution and station line, ATIS Relay's warnings, the stale warning, and Play AWOS Recording are never grayed (AGENTS rule 13). Because the last report is kept only while the page is open and ATIS Relay returns a transcript only for the past hour, a freshly loaded page never shows a 1G0 report that old.
 - **Stale:** at 75 minutes (same as METARs) the card says "This AWOS report is more than 75 minutes old and may be out of date." and the stale banner lists "1G0 AWOS ≥ 75 min old".
 - **Station** (owner's receive-only receiver; notes as of 2026-12-01): Raspberry Pi 5 running ATIS Relay host software v0.2.2 (https://github.com/torrey-systems/atis-relay-host), Diamond antenna, gain issue solved. Its upload token is a secret and never goes in the repo, chat, or docs. To force an upload, restart the recorder (`sudo systemctl restart atis-relay`, or Stop then Start in the app). ATIS Relay's API has no station-status read; the owner decided on 2026-12-01 not to pursue one, so the station line (item 7) stays inferred from report times. `atis_relay_dial` returns 404 for 1G0, and the card doesn't use it.
 
@@ -163,7 +165,7 @@ Shown in this order:
 
 ## 8. Header weather theme
 
-The header theme is based only on the KTOL METAR body, before `RMK`. The 1G0 Weather Station title bar shows the same theme and animation (§9b, v1.67).
+The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's report is 3 hours or more old (v1.71, `headerMetar`), the header ignores it: the plain season and day/night background, no condition gradient, and no rain, snow, or lightning. The 1G0 Weather Station title bar shows the same theme and animation (§9b, v1.67).
 
 - **Season palette:** winter steel blue, spring forest green, summer navy-blue, fall amber. It turns darker after 8 PM ET.
 - **Condition overrides:** MVFR, IFR, LIFR, thunderstorm or CB, snow, dense fog, and an active Air Quality Alert each have their own gradient. Gradients fade over 2 seconds.
@@ -183,7 +185,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`. The 1G0 Wea
 - Top warning, verbatim: "⚠️ This information is for situational awareness only. It must not be used for official flight planning. Always obtain a proper weather briefing through approved sources."
 - **Who it's for (owner, v1.59):** computers and the classroom's large widescreen TVs (16:9: 1920×1080, 2560×1440, 4K). The iPad and phone layouts below still exist but aren't needed and aren't maintained; don't spend effort on them.
 - **Content:**
-  - **1G0 AWOS** (first pane, since v1.59; it replaced the KTOL METAR): category badge and "Transcribed from AWOS — may contain errors" on one line, the METAR-style line, and the decoded fields as on the 1G0 card (wind magnetic), plus ATIS Relay's warnings ("Altimeter unverified. METAR unavailable."), the stale warning, and any other ATIS Relay message. A footer that never scrolls away holds "⚠️ Unofficial. Not for operational use. Confirm on frequency." and "Data: ATIS Relay · Station: last report HHMMZ" with the age pip. A transcript that doesn't decode is shown as received. Pane header: "1G0 AWOS" with report time and age. (`briefAwosHtml`)
+  - **1G0 AWOS** (first pane, since v1.59; it replaced the KTOL METAR): category badge and "Transcribed from AWOS — may contain errors" on one line, the METAR-style line, and the decoded fields as on the 1G0 card (wind magnetic), plus ATIS Relay's warnings ("Altimeter unverified. METAR unavailable."), the stale warning, and any other ATIS Relay message. A footer that never scrolls away holds "⚠️ Unofficial. Not for operational use. Confirm on frequency." and "Data: ATIS Relay · Station: last report HHMMZ" with the age pip. A transcript that doesn't decode is shown as received. At 3 hours the pane follows the old-report rule (§4): the note, grayed lines, and a gray badge; the footer is never grayed. Pane header: "1G0 AWOS" with report time and age. (`briefAwosHtml`)
   - **KTOL TAF** (second pane, header "KTOL TAF"), colored by category. There is no TAF for 1G0.
   - WPC 12-hour prog chart.
   - Central Great Lakes radar loop.

@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.70</title>
+  <title>Aviation Situation Dashboard v1.71</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -223,6 +223,10 @@
     .cat-MVFR { background: var(--mvfr); }
     .cat-IFR { background: var(--ifr); }
     .cat-LIFR { background: var(--lifr); }
+    /* v1.71: reports 3 h or older are grayed out (still readable); the category badge goes gray too */
+    .rpt-old { opacity: 0.5; filter: grayscale(1); }
+    .cat-badge.cat-old { background: #7a7f87; }
+    .old-note { font-size:12px; color:var(--text-muted); font-weight:600; margin:0 0 6px; }
 
     .airport-name { font-size: 14px; font-weight: 600; }
     .airport-sub { font-size: 11px; color: var(--text-muted); }
@@ -578,7 +582,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.70&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.71&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1175,6 +1179,18 @@
       if (mins < 120) return `<span style='color:var(--ifr)'>${mins}m ago</span>`;
       return `<span style='color:var(--ifr)'>${Math.floor(mins/60)}h ${mins%60}m ago</span>`;
     }
+    // v1.71: a report 3 hours or more past its observation time is grayed out, with its category badge
+    const OLD_REPORT_MIN = 180;
+    const OLD_REPORT_NOTE = "No new report in over 3 hours";
+    function isOldReport(val, now = Date.now()) {
+      const d = parseTs(val); if (!d || isNaN(d)) return false;
+      return (now - d.getTime()) / 60000 >= OLD_REPORT_MIN;
+    }
+    function oldWrap(old, inner) { return old ? `<div class="rpt-old">${inner}</div>` : inner; }
+    function oldNoteHtml() { return `<p class="old-note">${OLD_REPORT_NOTE}</p>`; }
+    function catBadgeHtml(cat, old, style = "") {
+      return cat ? `<span class="cat-badge cat-${cat}${old ? " cat-old" : ""}"${style ? ` style="${style}"` : ""}>${cat}</span>` : "";
+    }
     function fmtTemp(c) { return c == null ? "—" : `${c}°C (${Math.round(c*9/5+32)}°F)`; }
     function fmtAlt(a) {
       if (!a) return "—";
@@ -1765,12 +1781,13 @@
       const d = g ? g.data : null, m = g ? g.m : null;
       const latest = awosLatest ? awosLatest.data : null;
       const stale = awosIsStale();
+      const old = !!(g && g.ms) && isOldReport(g.ms);
       const cat = m ? m.fltCat : null;
       const alerts = weatherData.alerts[apt.icao] || [];
       let html = `<div class="card">
         <div class="card-header">
           <div style="display:flex;align-items:center;gap:10px;min-width:0">
-            ${cat ? `<span class="cat-badge cat-${cat}">${cat}</span>` : ""}
+            ${catBadgeHtml(cat, old)}
             <div style="min-width:0">
               <div class="airport-name">${esc(apt.icao)}</div>
               <div class="airport-sub">${esc(apt.name)} · ${esc(apt.city)}${apt.dist ? ` · ${apt.dist} mi` : ""}</div>
@@ -1801,14 +1818,15 @@
         else if (!awosLatest) html += `<p class="atis-msg">Loading 1G0 AWOS…</p>`;
         else html += `<p class="atis-msg">No 1G0 AWOS report from the last hour.</p>`;
       } else {
+        if (old) html += oldNoteHtml();
         // v1.54: the METAR-style line and decoded fields at the top, like the METAR cards (owner)
         if (m) {
           const da = fmtDA(m.temp, m.altim, m.elev);
-          html += `<div class="awos-label">${esc(AWOS_LABEL)}</div>
+          html += oldWrap(old, `<div class="awos-label">${esc(AWOS_LABEL)}</div>
           <div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
             wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
             sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: awosAltText(m),
-            temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da });
+            temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da }));
         }
         if (awosErr) html += `<p class="atis-warn">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
         if (stale) html += `<p class="atis-warn">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</p>`;
@@ -1817,7 +1835,7 @@
         const tx = awosSplitTranscript(d.transcript);
         const canPlay = d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
         if (tx.warnings.length) html += `<p class="atis-warn awos-warn">${esc(tx.warnings.join(" "))}</p>`;
-        html += `<div class="raw-metar awos-frame">${canPlay ? `<div class="awos-play">${awosPlayHtml(d.transcript_id)}</div>` : ""}<div class="awos-text">${esc(tx.body)}</div>${relay}</div>`;
+        html += `<div class="raw-metar awos-frame">${canPlay ? `<div class="awos-play">${awosPlayHtml(d.transcript_id)}</div>` : ""}<div class="awos-text${old ? " rpt-old" : ""}">${esc(tx.body)}</div>${relay}</div>`;
         if (!m) html += `<p class="atis-msg" style="margin-bottom:10px">Not every field could be read from this transcript, so it is shown as received only.</p>`;
       }
       if (!g) html += relay;   // no transcript frame: the notice and attribution stand on their own
@@ -1827,7 +1845,7 @@
         const sk = { wspd: m.wspd, wgst: m.wgst, wdir: m.wdir === "VRB" ? "VRB" : m.wdirTrue,
           windLabel: !m.wspd ? "Wind calm" : `Wind ${awosWindText(m).replace(/^Variable/, "variable")}` };
         html += `<details data-key="rwy-${AWOS_ICAO}" style="margin-bottom:8px"><summary style="font-size:12px;font-weight:500;color:var(--text-muted);cursor:pointer">Runway winds</summary>
-          <div style="margin-top:6px;display:grid;gap:6px;font-size:12px">${runwaySketchSvg(rwys || [], sk, runwayGeo[apt.icao])}`;
+          <div${old ? ` class="rpt-old"` : ""} style="margin-top:6px;display:grid;gap:6px;font-size:12px">${runwaySketchSvg(rwys || [], sk, runwayGeo[apt.icao])}`;
         if (!m.wspd) html += `<div style="background:color-mix(in srgb, var(--border) 30%, transparent);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--text-muted)">Calm — no crosswind component</div>`;
         else if (m.wdir === "VRB") html += `<div style="background:color-mix(in srgb, var(--border) 30%, transparent);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--text-muted)">Variable at ${m.wspd} kt${m.wgst ? ", gusting " + m.wgst + " kt" : ""} — crosswind component indeterminate</div>`;
         html += `</div></details>`;
@@ -1893,11 +1911,12 @@
       const vis = m ? m.visib : null;
       const ceil = m ? getCeil(m.clouds || []) : null;
       const cat = m ? (m.fltCat || getCat(vis, ceil)) : null;
+      const old = !!m && isOldReport(m.obsTime || m.reportTime);
 
       let html = `<div class="card">
         <div class="card-header">
           <div style="display:flex;align-items:center;gap:10px;min-width:0">
-            ${cat ? `<span class="cat-badge cat-${cat}">${cat}</span>` : ""}
+            ${catBadgeHtml(cat, old)}
             <div style="min-width:0">
               <div class="airport-name">${esc(apt.icao)}</div>
               <div class="airport-sub">${esc(apt.name)} · ${esc(apt.city)}${apt.dist ? ` · ${apt.dist} mi` : ""}</div>
@@ -1923,9 +1942,10 @@
         if (ATIS_AIRPORTS.has(apt.icao)) html += atisDetailHtml(apt.icao);
       } else {
         const da = fmtDA(m.temp, m.altim, m.elev);
-        html += `<div class="raw-metar">${esc(m.rawOb || "—")}</div>` + decodedGridHtml({
+        if (old) html += oldNoteHtml();
+        html += oldWrap(old, `<div class="raw-metar">${esc(m.rawOb || "—")}</div>` + decodedGridHtml({
           wind: fmtWind(m), vis: vis != null ? vis + " SM" : "—", sky: skyDesc(m.clouds || []), alt: fmtAlt(m.altim),
-          temp: `T ${fmtTemp(m.temp)}`, dewp: `DP ${fmtTemp(m.dewp)}`, da });
+          temp: `T ${fmtTemp(m.temp)}`, dewp: `DP ${fmtTemp(m.dewp)}`, da }));
 
         if (t && t.rawTAF) {
           html += `<details data-key="taf-${apt.icao}"><summary>TAF — tap to expand</summary><div class="raw-metar" style="white-space:pre-wrap">${colorTaf(t.rawTAF)}</div></details>`;
@@ -1938,7 +1958,7 @@
         const rwys = RUNWAYS[apt.icao];
         if ((rwys || runwayGeo[apt.icao]) && m) {
           html += `<details data-key="rwy-${apt.icao}" style="margin-bottom:8px"><summary style="font-size:12px;font-weight:500;color:var(--text-muted);cursor:pointer">Runway winds</summary>
-          <div style="margin-top:6px;display:grid;gap:6px;font-size:12px">`;
+          <div${old ? ` class="rpt-old"` : ""} style="margin-top:6px;display:grid;gap:6px;font-size:12px">`;
           html += runwaySketchSvg(rwys || [], m, runwayGeo[apt.icao]);
           if (!m.wspd || m.wspd === 0) {
             // Calm winds — section still visible so students know it exists
@@ -2622,7 +2642,13 @@
       setHTMLPreservingDetails(document.getElementById("regionalPanel"), renderRegional());
       renderBriefModal(false);
       renderStationModal();
-      applyHeaderTheme(getMetar(Array.isArray(weatherData.metars) ? weatherData.metars : [], 'KTOL'));
+      applyHeaderTheme(headerMetar());
+    }
+    // v1.71: the header shows KTOL's weather only while its report is under 3 hours old; after that it shows
+    // the plain season/day-night background with no rain, snow or lightning
+    function headerMetar() {
+      const m = getMetar(Array.isArray(weatherData.metars) ? weatherData.metars : [], 'KTOL');
+      return m && !isOldReport(m.obsTime || m.reportTime) ? m : null;
     }
 
     // ========== PROG CHART TABS ==========
@@ -2734,7 +2760,7 @@
       darkMode = !darkMode; applyTheme();
       try { localStorage.setItem('asd.dark', darkMode ? '1' : '0'); } catch {}
       _lastThemeKey = null;
-      applyHeaderTheme(getMetar(Array.isArray(weatherData.metars) ? weatherData.metars : [], 'KTOL'));
+      applyHeaderTheme(headerMetar());
     });
 
     // Fullscreen toggle
@@ -2888,7 +2914,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.70";
+    const CURRENT_VERSION = "v1.71";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -2932,7 +2958,7 @@
       // v1.59: the first pane is the 1G0 AWOS (owner); the KTOL TAF stays in the second
       const t = getTaf(Array.isArray(weatherData.tafs) ? weatherData.tafs : [], 'KTOL');
       const g = awosShown(), st = awosStationLine();
-      const obKey = (t && t.rawTAF || '') + '|' + (g ? g.data.transcript_id : '') + '|' + (st ? st.level : '') + '|' + (awosErr || '') + '|' + (awosLatest ? awosLatest.t : '') + '|' + (weatherData.alerts[AWOS_ICAO] || []).length;
+      const obKey = (t && t.rawTAF || '') + '|' + (g ? g.data.transcript_id : '') + '|' + (st ? st.level : '') + '|' + (awosErr || '') + '|' + (awosLatest ? awosLatest.t : '') + '|' + (weatherData.alerts[AWOS_ICAO] || []).length + '|' + (g && g.ms && isOldReport(g.ms) ? 'old' : '');
       if (!force && obKey === _briefLastOb) return; // nothing changed — don't disturb the display
       _briefLastOb = obKey;
 
@@ -2962,15 +2988,17 @@
         h += `<p style="font-size:15px;color:var(--text-muted)">${awosErr ? `1G0 AWOS unavailable right now (${esc(awosErr)}).` : !awosLatest ? 'Loading 1G0 AWOS…' : 'No 1G0 AWOS report from the last hour.'}</p>`;
       } else {
         const tx = awosSplitTranscript(d.transcript);
+        const old = !!g.ms && isOldReport(g.ms);
         if (m) {
           // badge and label on one line to save height in the shared column
-          h += `<div class="awos-brief-top">${m.fltCat ? `<span class="cat-badge cat-${m.fltCat}" style="font-size:14px;padding:3px 10px">${m.fltCat}</span>` : ''}${alerts}<span class="awos-label">${esc(AWOS_LABEL)}</span></div><div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
+          h += `<div class="awos-brief-top">${catBadgeHtml(m.fltCat, old, "font-size:14px;padding:3px 10px")}${alerts}<span class="awos-label">${esc(AWOS_LABEL)}</span></div>${old ? oldNoteHtml() : ''}` + oldWrap(old, `<div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
             wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
             sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: awosAltText(m),
-            temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da: fmtDA(m.temp, m.altim, m.elev) });
+            temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da: fmtDA(m.temp, m.altim, m.elev) }));
         } else {
           if (alerts) h += `<div style="display:flex;gap:10px;margin-bottom:10px">${alerts}</div>`;
-          h += `<div class="raw-metar awos-text">${esc(tx.body)}</div><p class="atis-msg awos-brief-msg">Not every field could be read from this transcript, so it is shown as received only.</p>`;
+          if (old) h += oldNoteHtml();
+          h += `<div class="raw-metar awos-text${old ? ' rpt-old' : ''}">${esc(tx.body)}</div><p class="atis-msg awos-brief-msg">Not every field could be read from this transcript, so it is shown as received only.</p>`;
         }
         if (tx.warnings.length) h += `<p class="atis-warn awos-brief-msg">${esc(tx.warnings.join(" "))}</p>`;
         if (awosErr) h += `<p class="atis-warn awos-brief-msg">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
