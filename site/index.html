@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.71</title>
+  <title>Aviation Situation Dashboard v1.72</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -582,7 +582,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.71&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.72&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1544,7 +1544,7 @@
       // Weather said to be absent, ending, or beginning ("no thunderstorms", "rain ended") isn't present
       // weather; rather than risk a wrong decode, the report is shown as received (v1.65).
       if (AWOS_WX_NOT_NOW_RE.some(re => re.test(s))) return null;
-      const wind = awosField(s, /\bwinds? (?:(calm)|(missing)|(variable) (?:at )?(\d{1,2})|(\d{1,3}) (?:degrees )?at (\d{1,2}))(?: knots?)?(?: (?:peak )?gusts? (?:to |at )?(\d{1,2})(?: knots?)?)?(?: (?:wind )?(?:direction )?variable between (\d{2,3}) (?:and|to) (\d{2,3}))?(?= )/g, mm => {
+      const wind = awosField(s, /\bwinds? (?:(calm)|(missing)|(variable) (?:at )?(\d{1,2})|(\d{1,3}) (?:degrees )?at (\d{1,2}))(?: knots?)?(?: (?:peak )?gust(?:s|ing)? (?:to |at )?(\d{1,2})(?: knots?)?)?(?: (?:wind )?(?:direction )?variable between (\d{2,3}) (?:and|to) (\d{2,3}))?(?= )/g, mm => {
         if (mm[1]) return { calm: true };
         if (mm[2]) return { missing: true };
         const spd = Number(mm[4] ?? mm[6]), gst = mm[7] != null ? Number(mm[7]) : null;
@@ -2914,7 +2914,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.71";
+    const CURRENT_VERSION = "v1.72";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());

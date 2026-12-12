@@ -55,6 +55,14 @@ test('wind: calm, variable, gusts, variable between', () => {
   assert.match(P('wind variable at 4 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / VRB04KT /);
   assert.match(P('wind 270 at 15 gusts 25 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 27015G25KT /);
   assert.match(P('wind 270 at 15 peak gusts to 25 knots visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 27015G25KT /);
+  // v1.72: "gusting" (the 2054Z broadcast on 2026-12-12 said "wind 190 at 12, gusting 19" and the gust was dropped)
+  const g = P('Altimeter unverified. METAR unavailable. WOOD COUNTY Regional AWOS, 2054 Z, wind 190 at 12, gusting 19, visibility 10, clear below 12000, temperature 14, dew point 1, altimeter 29.97.', Date.parse('2026-12-12T20:54:30Z'));
+  assert.equal(g.rawOb, '1G0 122054Z 19012G19KT 10SM CLR 14/01 A2997');
+  assert.equal(ctx.awosWindText(g), '190° magnetic at 12 kt, gusting 19 kt');
+  assert.match(P('wind 270 at 15 gusting to 25 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 27015G25KT /);
+  assert.match(P('wind 270 at 15 gust 25 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 27015G25KT /);
+  assert.match(P('wind variable at 6 gusting 15 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / VRB06G15KT /);
+  assert.equal(P('wind 150 at 5 gusting 4 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020'), null, 'gusting below the wind speed');
   assert.match(P('wind 200 at 12, wind variable between 170 and 230, visibility 7, clear below 12000, temperature 6, dew point 1, altimeter 3020').rawOb, / 20012KT 170V230 7SM /);
   assert.match(P('wind 090 at 6 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 09006KT /);
 });
