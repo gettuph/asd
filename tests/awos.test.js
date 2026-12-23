@@ -49,6 +49,17 @@ test('garbled, conflicting, or impossible transcripts are not decoded (transcrip
   assert.equal(P(null), null);
 });
 
+test('sky: "SKC below 12000" reads as clear below 12000 (v1.73, 2351Z on 2026-12-22); only that exact form', () => {
+  const T2 = Date.parse('2026-12-22T23:51:30Z');
+  const m = P('Altimeter unverified. METAR unavailable. WOOD COUNTY AIRPORT AWOS, 2351 Z, wind 190 at 8 knots, visibility more than 10, SKC below 12000, temperature 10, dew point 6, altimeter 2987.', T2);
+  assert.equal(m.rawOb, '1G0 222351Z 19008KT 10SM CLR 10/06 A2987');
+  assert.equal(ctx.skyDesc(m.clouds), 'Clear below 12,000 ft');
+  assert.match(P('wind 190 at 8 visibility 10 SKC below 12 temperature 10 dew point 6 altimeter 2987', T2).rawOb, / 10SM CLR /);
+  assert.equal(P('wind 190 at 8 visibility 10 SKC below 9000 temperature 10 dew point 6 altimeter 2987', T2), null, 'any other height is refused');
+  assert.equal(P('wind 190 at 8 visibility 10 SKC temperature 10 dew point 6 altimeter 2987', T2), null, 'bare SKC is not read');
+  assert.equal(P('wind 190 at 8 visibility 10 SKC below 12000 overcast 4000 temperature 10 dew point 6 altimeter 2987', T2), null, 'clear plus a layer conflicts');
+});
+
 test('wind: calm, variable, gusts, variable between', () => {
   assert.match(P('wind calm visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 00000KT /);
   assert.match(P('wind 0 at 0 visibility 10 clear below 12000 temperature 6 dew point 1 altimeter 3020').rawOb, / 00000KT /);

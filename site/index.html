@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.72</title>
+  <title>Aviation Situation Dashboard v1.73</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -582,7 +582,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.72&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.73&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1600,6 +1600,8 @@
           const t = sec[i];
           if (t === "sky" || t === "ceiling") sawSky = true;
           if (t === "clear" || t === "clr") { clr = true; if (sec[i + 1] === "below" && /^\d+$/.test(sec[i + 2] || "")) { const b = Number(sec[i + 2]); if (b !== 12 && b !== 12000) bad = true; i += 2; } continue; }
+          // v1.73: ATIS Relay sometimes writes "SKC below 12000" for "clear below 12000"; only that exact form, read as CLR
+          if (t === "skc" && sec[i + 1] === "below" && (sec[i + 2] === "12" || sec[i + 2] === "12000")) { clr = true; i += 2; continue; }
           if (t === "missing" && (sawSky || layers.length === 0)) { missing = true; continue; }
           if (t === "indefinite" || t === "obscured" || (t === "vertical" && sec[i + 1] === "visibility")) { vvNext = true; continue; }
           if (t in AWOS_COVER) {
@@ -2914,7 +2916,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.72";
+    const CURRENT_VERSION = "v1.73";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
