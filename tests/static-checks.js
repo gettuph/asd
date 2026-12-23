@@ -130,7 +130,20 @@ const awosFn = fs.readFileSync(path.join(__dirname, '..', 'netlify', 'functions'
 check('awos function User-Agent version == version.txt', (/ASD-BGSU\/(\d+\.\d+)/.exec(awosFn) || [])[1] === versionTxt.slice(1), versionTxt);
 check('awos function reads the key from process.env.ATIS_RELAY_KEY', /process\.env\.ATIS_RELAY_KEY/.test(awosFn));
 check('awos function never dials (no atis_relay_dial)', !/atis_relay_dial/.test(awosFn));
-check('awos function reads only the 1G0 airport endpoint', /const UPSTREAM = 'https:\/\/atisrelay\.com\/api\/atis_relay_airport';/.test(awosFn) && /const ICAO = '1G0';/.test(awosFn));
+check('awos function reads only the airport endpoint, for 1G0 (default) and KTOL (v2.0)', /const UPSTREAM = 'https:\/\/atisrelay\.com\/api\/atis_relay_airport';/.test(awosFn) && /const ICAO = '1G0';/.test(awosFn));
+{
+  // v2.0: KTOL ATIS from the owner's community station
+  const fnAirports = [...(/const AIRPORTS = \{([\s\S]*?)\n\};/.exec(awosFn) || [, ''])[1].matchAll(/^\s*(\[ICAO\]|[A-Z0-9]{3,4}):/gm)].map(m => m[1] === '[ICAO]' ? '1G0' : m[1]).sort();
+  const pageRelay = ((/const RELAY_ATIS_AIRPORTS = new Set\(\[([^\]]*)\]\)/.exec(src) || [, ''])[1].match(/[A-Z0-9]{3,4}/g) || []);
+  check('KTOL ATIS: function AIRPORTS == 1G0 + RELAY_ATIS_AIRPORTS', JSON.stringify(fnAirports) === JSON.stringify(['1G0', ...pageRelay].sort()), `${fnAirports} vs ${pageRelay}`);
+  check('KTOL ATIS: client bucket matches the function RATIS_BUCKET_S (10 min)', /const RATIS_BUCKET_MS = (\d+)/.exec(src)?.[1] === String(1000 * Number(/const RATIS_BUCKET_S = (\d+)/.exec(awosFn)?.[1])) && /const RATIS_BUCKET_S = 600;/.test(awosFn));
+  check('KTOL ATIS: requests carry the icao and the time bucket', /functions\/awos\?icao=\$\{encodeURIComponent\(icao\)\}&b=\$\{ratisBucket\(\)\}/.test(src));
+  check('KTOL ATIS: cache at most 24 h', [/const RATIS_CACHE_S = (\d+)/].every(re => Number((re.exec(awosFn) || [0, 1e9])[1]) <= 86400) && /const RATIS_BUCKET_CACHE_S = 2 \* RATIS_BUCKET_S/.test(awosFn));
+  check('KTOL ATIS: label "Transcribed from the KTOL ATIS broadcast — may contain errors"', src.includes('const RATIS_LABEL = "Transcribed from the KTOL ATIS broadcast — may contain errors";'));
+  const body = src.slice(src.indexOf('function ratisBodyHtml'), src.indexOf('function ratisDetailHtml'));
+  check('KTOL ATIS: notice word for word, "Data: ATIS Relay" link, status always shown, official shown', body.includes('⚠️ ${esc(ATIS_NOTICE)}') && body.includes('Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>') && body.includes('${status ? ` · Status: ${esc(status)}` : ""}') && body.includes('Marked official by ATIS Relay'));
+  check('KTOL ATIS: transcript shown as received (escaped, not decoded)', body.includes('${esc(d.transcript.trim())}') && !/parseAwos/.test(body));
+}
 check('awos function drops the key-protected audio link and the feedback token', /const DROP = new Set\(\['audio', 'feedback_token'\]\)/.test(awosFn));
 check('awos function reads the audio redirect without following it (key stays on atisrelay.com)', /redirect: 'manual'/.test(awosFn));
 check('awos function cache is at most 24 h', [/const CACHE_S = (\d+)/, /const AUDIO_CDN_S = (\d+)/].every(re => Number((re.exec(awosFn) || [0, 1e9])[1]) <= 86400) && /const BUCKET_CACHE_S = 2 \* BUCKET_S/.test(awosFn));

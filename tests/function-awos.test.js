@@ -125,3 +125,54 @@ test('audio: bad or old ids are refused; expired link reported', async () => {
   const noKey = await call({ audio: String(fixture.transcript_id) }, { key: null });
   assert.equal(noKey.json.error, 'not_configured');
 });
+
+// ---- v2.0: KTOL ATIS from the owner's community station --------------------------------------------
+const ktolBody = { ...fixture, transcript: 'TOLEDO EXPRESS airport INFO Q, 1853 Z, wind 240 at 9.', transcript_letter: 'Q', transcript_id: 70001,
+  transcript_valid_time: null, transcript_valid_at: null, source: 'community' };
+const ktolRoutes = (over = {}) => okRoutes({ [AIRPORT]: (url) => ({ status: 200, body: /icao=KTOL$/.test(url) ? ktolBody : fixture }), ...over });
+const ktolBucket = () => String(Math.floor(Date.now() / 1000 / fn._internals.RATIS_BUCKET_S));
+
+test('KTOL: reads icao=KTOL on a 10-minute bucket; reply says KTOL; 1G0 unchanged without ?icao', async () => {
+  assert.equal(fn._internals.RATIS_BUCKET_S, 600);
+  const { res, json, calls } = await call({ icao: 'KTOL', b: ktolBucket() }, { routes: ktolRoutes() });
+  assert.equal(res.statusCode, 200);
+  assert.equal(calls[0].url, 'https://atisrelay.com/api/atis_relay_airport?icao=KTOL');
+  assert.equal(json.icao, 'KTOL'); assert.equal(json.transcript_letter, 'Q'); assert.equal(json.has_audio, true);
+  assert.equal(json.notice, 'Unofficial. Not for operational use. Confirm on frequency.');
+  assert.ok(!('audio' in json) && !('feedback_token' in json));
+  const s = Number(/s-maxage=(\d+)/.exec(res.headers['Netlify-CDN-Cache-Control'])[1]);
+  assert.ok(s <= 1200 && s > 600, `bucket URL cached past its 10-minute window (${s})`);
+  const g = await call({ b: bucket() }, { routes: ktolRoutes() });
+  assert.equal(g.calls[0].url, 'https://atisrelay.com/api/atis_relay_airport?icao=1G0'); assert.equal(g.json.icao, '1G0');
+  assert.equal((await call({ icao: 'ktol', b: ktolBucket() }, { routes: ktolRoutes() })).json.icao, 'KTOL', 'case-insensitive');
+});
+
+test('KTOL: other airports refused without calling upstream; 5-minute buckets refused for KTOL', async () => {
+  for (const icao of ['KDTW', 'KFDY', '1G0X', '../x']) {
+    const { res, json, calls } = await call({ icao, b: ktolBucket() });
+    assert.equal(res.statusCode, 400); assert.equal(json.error, 'airport_not_supported'); assert.equal(calls.length, 0);
+  }
+  const five = Math.floor(Date.now() / 1000 / 300);
+  const r = await call({ icao: 'KTOL', b: String(five) }, { routes: ktolRoutes() });
+  assert.equal(r.res.statusCode, 400); assert.equal(r.json.error, 'bad_bucket'); assert.equal(r.calls.length, 0);
+});
+
+test('KTOL and 1G0 keep separate warm memos; a 429 on one pauses both (one key, one limit)', async () => {
+  await call({ icao: 'KTOL', b: ktolBucket() }, { routes: ktolRoutes() });
+  const g = await call({ b: bucket() }, { routes: ktolRoutes(), reset: false });
+  assert.equal(g.calls.length, 1, '1G0 not answered from the KTOL memo'); assert.equal(g.json.icao, '1G0');
+  const again = await call({ icao: 'KTOL', b: ktolBucket() }, { routes: ktolRoutes(), reset: false });
+  assert.equal(again.calls.length, 0); assert.equal(again.json.icao, 'KTOL');
+  await call({ icao: 'KTOL', b: ktolBucket() }, { routes: okRoutes({ [AIRPORT]: { status: 429, body: {}, headers: { 'retry-after': '120' } } }) });
+  const other = await call({ b: bucket() }, { reset: false });
+  assert.equal(other.res.statusCode, 503); assert.equal(other.json.error, 'rate_limited'); assert.equal(other.calls.length, 0);
+});
+
+test('KTOL audio: ?icao=KTOL&audio=ID redirects to the signed file for the current KTOL report only', async () => {
+  const ok = await call({ icao: 'KTOL', audio: '70001' }, { routes: ktolRoutes() });
+  assert.equal(ok.res.statusCode, 302); assert.equal(ok.res.headers.Location, SIGNED);
+  assert.ok(ok.calls.some(c => c.url === 'https://atisrelay.com/api/atis_relay_airport?icao=KTOL'));
+  for (const c of ok.calls) assert.ok(c.url.startsWith('https://atisrelay.com/'), c.url);
+  const wrong = await call({ icao: 'KTOL', audio: String(fixture.transcript_id) }, { routes: ktolRoutes() });
+  assert.equal(wrong.res.statusCode, 404); assert.equal(wrong.json.error, 'audio_not_current', 'a 1G0 id is not a KTOL recording');
+});

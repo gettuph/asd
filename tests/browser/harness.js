@@ -38,6 +38,19 @@ function sampleAwos() {
   };
 }
 
+// Made-up KTOL ATIS reply (v2.0) in the same shape: ATIS Relay sends no report time for community uploads.
+function sampleKtolAtis() {
+  return {
+    icao: 'KTOL',
+    transcript: 'TOLEDO EXPRESS airport INFO Q, 1853 Z, wind 240 at 9, visibility 10, ceiling 2500 broken, temperature 4, dew point 1, altimeter 30.02. ILS RWY 25 approach in use. Advise on initial contact you have INFO Q.',
+    transcript_letter: 'Q', transcript_valid_time: null, transcript_valid_at: null, call_status: 'ready', metar: null, taf: null, datis: null,
+    airport: { name: 'EUGENE F KRANZ TOLEDO EXPRESS', faa_loc_id: 'TOL', city: 'TOLEDO', state_code: 'OH' },
+    transcript_id: 2, source: 'community', has_audio: true,
+    notice: 'Unofficial. Not for operational use. Confirm on frequency.', official: false,
+    fetched_at: new Date(NOW).toISOString(), data_source: 'ATIS Relay',
+  };
+}
+
 let browser;
 async function launch() { browser = browser || await chromium.launch(); return browser; }
 async function closeBrowser() { if (browser) await browser.close(); browser = null; }
@@ -47,7 +60,7 @@ async function openDashboard({ width = 1920, height = 1080, metar = 'ok', group 
   const b = await launch();
   const context = await b.newContext({ viewport: { width, height }, deviceScaleFactor: 1, serviceWorkers: 'block' });
   const page = await context.newPage();
-  const state = { mode: { metar }, errors: [], unexpected: [], missing: [], served: [] };
+  const state = { mode: { metar }, errors: [], unexpected: [], missing: [], served: [], audio: [] };
   page.on('pageerror', e => state.errors.push(`page error: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error') state.errors.push(`console: ${m.text()}`); });
 
@@ -57,7 +70,11 @@ async function openDashboard({ width = 1920, height = 1080, metar = 'ok', group 
     const u = new URL(url);
     const type = req.resourceType();
     if (u.origin === ORIGIN) {
-      if (u.pathname.startsWith('/.netlify/functions/awos')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sampleAwos()) });
+      if (u.pathname.startsWith('/.netlify/functions/awos')) {
+        if (u.searchParams.has('audio')) { state.audio.push(url); return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"audio_not_current"}' }); }
+        const body = u.searchParams.get('icao') === 'KTOL' ? sampleKtolAtis() : sampleAwos();
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+      }
       if (u.pathname.startsWith('/.netlify/functions/')) { state.unexpected.push(url); return route.fulfill({ status: 404, body: '' }); }
       if (state.mode.metar === 'down' && u.pathname.startsWith('/awc/metar/')) return route.fulfill({ status: 503, contentType: 'text/plain', body: 'Service Unavailable' });
       if (isDataUrl(url, ORIGIN)) return replay(route, url);

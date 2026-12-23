@@ -86,6 +86,16 @@ const exportLine = `
     awosErr = err || null;
   },
   getAwosPlay: () => _awosPlay,
+  setRatisState: ({ icao = 'KTOL', latest, good, first, t, err } = {}) => {
+    const now = Date.now();
+    ratisLatest = latest ? { [icao]: { data: latest, t: t || now } } : {};
+    ratisGood = good ? { [icao]: { data: good, t: t || now, first: first || now } } : {};
+    ratisSeen = good ? { [icao]: { id: String(good.transcript_id), t: first || now } } : {};
+    ratisErr = err ? { [icao]: err } : {};
+    _ratisInflight = {}; _ratisTried = {};   // the page's own load-time fetch never resolves in the harness
+  },
+  getRatis: () => ({ ratisLatest, ratisGood, ratisSeen, ratisErr }),
+  RELAY_ATIS_AIRPORTS,
   setAtis: (icao, data, err) => { if (data) atisData[icao] = { data, t: Date.now() }; else delete atisData[icao]; if (err) atisErr[icao] = err; else delete atisErr[icao]; },
 };`;
 

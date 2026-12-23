@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v1.73** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v2.0** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -9,6 +9,7 @@ Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). Al
 - Hosted on Netlify (site `aert2800wx`). The publish directory is `site/`.
 - `netlify/functions/atis.js` is a Netlify Function (Lambda-compatible) that relays D-ATIS from ATIS Relay. It holds the key (`ATIS_RELAY_KEY`, a Netlify environment variable, never in the repo), answers only for allow-listed airports (`ALLOWED`: KDTW, KCLE, KCMH, KIND — must match `ATIS_AIRPORTS`; a static check enforces it), and caches responses on Netlify's durable CDN cache. The dashboard asks for `?icao=XXXX&b=N`, where N is the current 5-minute time bucket (`BUCKET_S` = 300); the function accepts only the current bucket ±1 (anything else: 400 `bad_bucket`, not cached, no upstream call) and caches each bucket's answer for 600 s, and a warm instance reuses its last answer for 5 minutes. So ATIS Relay sees about one request per airport per 5 minutes, however many browsers are open or Refresh presses happen. Requests without `b` are cached 300 s. On `429` it waits at least `Retry-After` (minimum 60 s) and caches that refusal for the same time.
 - `netlify/functions/awos.js` (v1.52) relays the 1G0 AWOS transcript from ATIS Relay with the same key. It reads only `GET /api/atis_relay_airport?icao=1G0` and never places a phone call (the owner's receive-only station provides the reports). `?b=N` works like the D-ATIS bucket (current 5-minute bucket ±1, else 400 `bad_bucket`; each bucket cached 600 s on the durable CDN; warm-instance memo 300 s; `429` → wait at least `Retry-After`, minimum 60 s). Every top-level field passes through except the key-protected `audio` link and `feedback_token`; the `airport` record is trimmed to name, FAA ID, elevation, position, city, state; it adds `has_audio`, a default `notice` and `official: false`, and `fetched_at`. `?audio=<transcript_id>` (digits only, and only the current report, else 404 `audio_not_current`) asks ATIS Relay's audio link with the key, reads its redirect without following it (`redirect: 'manual'`, so the key goes only to atisrelay.com), and answers 302 to the signed file (which expires after 5 minutes); browser `no-store`, CDN cache 120 s.
+  - **KTOL (v2.0):** the same function serves KTOL's ATIS from the owner's Toledo station with `?icao=KTOL` (`AIRPORTS` in the function; any other airport → 400 `airport_not_supported`; no `icao` means 1G0). KTOL uses a 10-minute bucket (`RATIS_BUCKET_S` = 600; current bucket ±1; each bucket cached 1,200 s on the CDN; warm-instance memo 600 s), so ATIS Relay sees about one KTOL request per 10 minutes. Same fields passed and dropped; recordings at `?icao=KTOL&audio=<transcript_id>`. A `429` on either airport pauses both.
 - The FAA ADDS runway-footprint layer (`services6.arcgis.com/ssFJjBXIUyZDrSYZ/.../Runways/FeatureServer/0`) is fetched directly; it sends `Access-Control-Allow-Origin: *`, so no proxy rule is needed. Its quota is about 6000 request units per minute per client, so it is fetched once per 56 days, not per refresh.
 - `_redirects` provides same-origin reverse proxies:
 
@@ -115,6 +116,16 @@ Wood County's AWOS-3PT (120.725) isn't long-line disseminated. The owner's recei
 - **Old report (v1.71):** at 3 hours, as on the METAR cards (§4): "No new report in over 3 hours", and the METAR-style line, decoded fields, transcript text, and runway sketch are grayed out, with a gray category badge. ATIS Relay's notice, the attribution and station line, ATIS Relay's warnings, the stale warning, and Play AWOS Recording are never grayed (AGENTS rule 13). Because the last report is kept only while the page is open and ATIS Relay returns a transcript only for the past hour, a freshly loaded page never shows a 1G0 report that old.
 - **Stale:** at 75 minutes (same as METARs) the card says "This AWOS report is more than 75 minutes old and may be out of date." and the stale banner lists "1G0 AWOS ≥ 75 min old".
 - **Station** (owner's receive-only receiver; notes as of 2026-12-01): Raspberry Pi 5 running ATIS Relay host software v0.2.2 (https://github.com/torrey-systems/atis-relay-host), Diamond antenna, gain issue solved. Its upload token is a secret and never goes in the repo, chat, or docs. To force an upload, restart the recorder (`sudo systemctl restart atis-relay`, or Stop then Start in the app). ATIS Relay's API has no station-status read; the owner decided on 2026-12-01 not to pursue one, so the station line (item 7) stays inferred from report times. `atis_relay_dial` returns 404 for 1G0, and the card doesn't use it.
+
+### 4b. KTOL ATIS panel (v2.0)
+
+The owner's second receive-only station (Toledo) records KTOL's ATIS (118.75) and uploads it to ATIS Relay, which transcribes it. KTOL has no FAA D-ATIS. On the KTOL card (cards and lookup alike, `RELAY_ATIS_AIRPORTS`), between the TAF and Runway winds:
+
+- **Collapsible panel** (`<details data-key="ratis-KTOL">`, closed by default, stays open or closed through re-renders). Summary: "ATIS (transcribed) — Information U · first seen 2255Z" (letter from `transcript_letter`; plain "ATIS (transcribed)" before a transcript arrives).
+- **Inside:** the label "Transcribed from the KTOL ATIS broadcast — may contain errors", then the transcript as received in a frame (never decoded or edited: KTOL has a real METAR), with **Play ATIS Recording** at its top left (same button and behaviour as the 1G0 card: click only, one shared `<audio>`, only for the current transcript with audio). Under the transcript: ATIS Relay's notice word for word, "Data: ATIS Relay" (linked), "Status: <call_status>" (always shown, including "ready", per AGENTS rule 13), "Marked official by ATIS Relay" if `official` is true, and any other message ATIS Relay sends.
+- **First seen:** ATIS Relay sends no report time for these uploads (`transcript_valid_at` and `transcript_valid_time` are null), so the panel shows when this page first saw each transcript (by `transcript_id`). It resets when the page reloads. At 75 min after first seen: "This ATIS was first seen more than 75 minutes ago and may be out of date." At 3 h (`isOldReport`): "No new report in over 3 hours" and the transcript text is grayed out; the notice, attribution, status and Play button are not. After 24 h the transcript is dropped.
+- **Refresh:** fetched with each weather refresh (at most once a minute, even while the panel is closed, so the summary letter is current) as `/.netlify/functions/awos?icao=KTOL&b=<10-min bucket>`; the function goes to ATIS Relay about once per 10 minutes. A reply without a transcript keeps the last one. Failed fetch: "Couldn't refresh KTOL ATIS (reason). Showing the transcript received HHMMZ."; nothing yet: "Loading KTOL ATIS…" or "KTOL ATIS unavailable right now (reason)."; no transcript: "No KTOL ATIS transcript from ATIS Relay right now."
+- Not in the stale banner, the briefing view, or the 1G0 Weather Station.
 
 ## 5. Charts tab
 
@@ -246,6 +257,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's
 | Airport lookup | on demand only (Go / Enter) |
 | D-ATIS (KDTW, KCLE, KCMH, KIND) | per airport, only while its panel is open: on open, then every 10 min; Refresh button at most once per 5 min (function serves one cached copy per 5-min bucket) |
 | 1G0 AWOS | with each 2-min weather refresh (at most once a minute); the function serves one cached copy per 5-min bucket |
+| KTOL ATIS (transcribed, v2.0) | with each 2-min weather refresh (at most once a minute); the function serves one cached copy per 10-min bucket |
 | FAA runway footprints | once per page load, served from a 56-day localStorage cache |
 | NWS alerts | 15 min |
 | Winds aloft (Open-Meteo) | 60 min |

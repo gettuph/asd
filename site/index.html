@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v1.73</title>
+  <title>Aviation Situation Dashboard v2.0</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -582,7 +582,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v1.73&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v2.0&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1737,12 +1737,17 @@
       }
       return a;
     }
-    function toggleAwosAudio(id) {
+    // v2.0: the same player serves the KTOL ATIS recording (icao = "KTOL"); transcript ids are unique across airports
+    function toggleAwosAudio(id, icao = AWOS_ICAO) {
       id = String(id);
       if (!/^\d+$/.test(id)) return;
+      if (icao !== AWOS_ICAO && !RELAY_ATIS_AIRPORTS.has(icao)) return;
       const a = awosAudioEl();
       if (_awosPlay.id === id && !a.paused && _awosPlay.state !== "error") { a.pause(); return; }
-      if (_awosPlay.id !== id || _awosPlay.state === "error") { a.src = `/.netlify/functions/awos?audio=${encodeURIComponent(id)}`; _awosPlay = { id, state: "loading" }; }
+      if (_awosPlay.id !== id || _awosPlay.state === "error") {
+        a.src = icao === AWOS_ICAO ? `/.netlify/functions/awos?audio=${encodeURIComponent(id)}` : `/.netlify/functions/awos?icao=${encodeURIComponent(icao)}&audio=${encodeURIComponent(id)}`;
+        _awosPlay = { id, state: "loading" };
+      }
       else _awosPlay.state = "loading";
       awosPlayRender();
       const p = a.play();
@@ -1750,20 +1755,98 @@
     }
     // The Play button is on the 1G0 card and in the 1G0 Weather Station view (v1.64); both show the same state
     function awosPlayRender() { renderAirportsOnly(); renderStationModal(); }
-    function awosPlayHtml(id) {
+    function awosPlayHtml(id, icao = AWOS_ICAO) {
       const st = _awosPlay.id === String(id) ? _awosPlay.state : "idle";
-      const label = st === "playing" ? "Pause recording" : st === "loading" ? "Loading recording…" : st === "error" ? "Recording unavailable — try again" : "Play AWOS Recording";
+      const label = st === "playing" ? "Pause recording" : st === "loading" ? "Loading recording…" : st === "error" ? "Recording unavailable — try again" : icao !== AWOS_ICAO ? "Play ATIS Recording" : "Play AWOS Recording";
       // v1.62: green emoji-style icon; pause while playing, play otherwise
       const glyph = st === "playing"
         ? '<rect x="7" y="6" width="3.6" height="12" rx="1" fill="#fff"/><rect x="13.4" y="6" width="3.6" height="12" rx="1" fill="#fff"/>'
         : '<path d="M8.5 5.8v12.4a.8.8 0 0 0 1.2.7l9.6-6.2a.8.8 0 0 0 0-1.4L9.7 5.1a.8.8 0 0 0-1.2.7z" fill="#fff"/>';
       const icon = `<svg class="awos-ico awos-ico-${st === "playing" ? "pause" : "play"}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="24" height="24" rx="5" fill="#22a447"/>${glyph}</svg>`;
-      return `<button type="button" class="atis-refresh" data-awos-play="${esc(id)}" aria-pressed="${st === "playing"}">${icon}<span>${label}</span></button>`;
+      return `<button type="button" class="atis-refresh" data-awos-play="${esc(id)}"${icao !== AWOS_ICAO ? ` data-awos-icao="${esc(icao)}"` : ""} aria-pressed="${st === "playing"}">${icon}<span>${label}</span></button>`;
     }
     document.addEventListener("click", e => {
       const b = e.target && e.target.closest && e.target.closest("[data-awos-play]");
-      if (b) { e.preventDefault(); toggleAwosAudio(b.dataset.awosPlay); }
+      if (b) { e.preventDefault(); toggleAwosAudio(b.dataset.awosPlay, b.dataset.awosIcao || AWOS_ICAO); }
     });
+    // ========== KTOL ATIS from the owner's community station (v2.0) ==========
+    // The owner's second receive-only station (near JEEPZ) uploads the Toledo Express ATIS broadcast (118.75) to
+    // ATIS Relay, which transcribes it; /.netlify/functions/awos?icao=KTOL relays the latest transcript on a
+    // 10-minute bucket. Owner's choices (v2.0): a collapsible panel on the KTOL card between the TAF and the runway
+    // winds, the transcript as received (never decoded: KTOL has a real METAR), "may contain errors", and a Play
+    // button like 1G0's. ATIS Relay sends no report time for these uploads, so the panel shows when this page first
+    // saw each transcript ("first seen"); the stale warning and the 3-hour gray-out count from that time.
+    const RELAY_ATIS_AIRPORTS = new Set(["KTOL"]);   // must match AIRPORTS (besides 1G0) in netlify/functions/awos.js
+    const RATIS_BUCKET_MS = 600000;                  // must match RATIS_BUCKET_S in netlify/functions/awos.js
+    const RATIS_STALE_MIN = 75;                      // same cutoff as METARs and the 1G0 AWOS
+    const RATIS_LABEL = "Transcribed from the KTOL ATIS broadcast — may contain errors";
+    let ratisLatest = {};   // icao -> { data, t } newest reply
+    let ratisGood = {};     // icao -> { data, t, first } newest reply that had a transcript
+    let ratisSeen = {};     // icao -> { id, t } the transcript on show and when this page first saw it
+    let ratisErr = {}, _ratisInflight = {}, _ratisTried = {};
+    function ratisBucket(now = Date.now()) { return Math.floor(now / RATIS_BUCKET_MS); }
+    async function fetchRelayAtis(icao) {
+      if (!RELAY_ATIS_AIRPORTS.has(icao) || _ratisInflight[icao] || (_ratisTried[icao] && Date.now() - _ratisTried[icao] < 60000)) return;
+      _ratisTried[icao] = Date.now();
+      _ratisInflight[icao] = true;
+      try {
+        const r = await fetchT(`/.netlify/functions/awos?icao=${encodeURIComponent(icao)}&b=${ratisBucket()}`, 12000);
+        let j = null; try { j = await r.json(); } catch {}
+        if (r.ok && j && !j.error) {
+          const now = Date.now();
+          ratisLatest[icao] = { data: j, t: now }; delete ratisErr[icao];
+          if (typeof j.transcript === "string" && j.transcript.trim()) {
+            const id = j.transcript_id != null ? String(j.transcript_id) : j.transcript;
+            if (!ratisSeen[icao] || ratisSeen[icao].id !== id) ratisSeen[icao] = { id, t: now };
+            ratisGood[icao] = { data: j, t: now, first: ratisSeen[icao].t };
+          }
+        } else ratisErr[icao] = atisErrText(j && j.error, r.status);
+      } catch { ratisErr[icao] = "network error"; }
+      finally { _ratisInflight[icao] = false; renderAirportsOnly(); }
+    }
+    // The transcript on the panel: the newest one, kept when later replies have none, dropped a day after first seen
+    function ratisShown(icao, now = Date.now()) {
+      const g = ratisGood[icao];
+      return g && now - g.first <= 86400000 ? g : null;
+    }
+    function ratisSummary(icao) {
+      const g = ratisShown(icao);
+      const L = g && g.data.transcript_letter;
+      return `ATIS (transcribed)${L ? ` — Information ${esc(L)}` : ""}${g ? ` · first seen ${esc(fmtZulu(g.first))}` : ""}`;
+    }
+    function ratisBodyHtml(icao, now = Date.now()) {
+      const g = ratisShown(icao, now);
+      const d = g ? g.data : null;
+      const latest = ratisLatest[icao] ? ratisLatest[icao].data : null;
+      const err = ratisErr[icao];
+      const shown = d || latest;
+      // ATIS Relay checklist (AGENTS rule 13): notice word for word, attribution, status, official, any other message
+      let relay = `<div class="atis-notice awos-notice">⚠️ ${esc(ATIS_NOTICE)}</div>`;
+      if (shown) {
+        if (shown.notice && shown.notice !== ATIS_NOTICE) relay += `<p class="atis-warn">${esc(shown.notice)}</p>`;
+        for (const [k, v] of Object.entries(shown)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) relay += `<p class="atis-warn">${esc(v)}</p>`;
+      }
+      const status = latest && latest.call_status ? latest.call_status : d && d.call_status;
+      relay += `<div class="atis-foot awos-foot"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${status ? ` · Status: ${esc(status)}` : ""}${shown && shown.official === true ? " · Marked official by ATIS Relay" : ""}</span></div>`;
+      let h = `<div class="awos-label">${esc(RATIS_LABEL)}</div>`;
+      if (!g) {
+        if (err) h += `<p class="atis-warn">KTOL ATIS unavailable right now (${esc(err)}).</p>`;
+        else if (!latest) h += `<p class="atis-msg">Loading KTOL ATIS…</p>`;
+        else h += `<p class="atis-msg">No KTOL ATIS transcript from ATIS Relay right now.</p>`;
+        return h + relay;
+      }
+      const old = isOldReport(g.first, now);
+      if (err) h += `<p class="atis-warn">Couldn't refresh KTOL ATIS (${esc(err)}). Showing the transcript received ${esc(fmtZulu(g.t))}.</p>`;
+      if ((now - g.first) / 60000 >= RATIS_STALE_MIN) h += `<p class="atis-warn">This ATIS was first seen more than ${RATIS_STALE_MIN} minutes ago and may be out of date.</p>`;
+      if (old) h += oldNoteHtml();
+      const canPlay = d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
+      h += `<div class="raw-metar awos-frame">${canPlay ? `<div class="awos-play">${awosPlayHtml(d.transcript_id, icao)}</div>` : ""}<div class="awos-text${old ? " rpt-old" : ""}">${esc(d.transcript.trim())}</div>${relay}</div>`;
+      return h;
+    }
+    function ratisDetailHtml(icao) {
+      return `<details data-key="ratis-${esc(icao)}"><summary>${ratisSummary(icao)}</summary><div class="atis-wrap">${ratisBodyHtml(icao)}</div></details>`;
+    }
+
     // How the transcript is shown (owner, v1.53): ATIS Relay's leading warnings ("Altimeter unverified.
     // METAR unavailable.") are taken out and shown on their own line above it, never dropped, and the
     // spoken station name ("WOOD COUNTY AIRPORT AWOS", "WOOD AWOS") reads "1G0 AWOS". Parsing still uses
@@ -1942,6 +2025,7 @@
           html += `<details data-key="taf-${apt.icao}" style="margin-top:8px"><summary>TAF — tap to expand</summary><div class="raw-metar" style="white-space:pre-wrap">${colorTaf(t.rawTAF)}</div></details>`;
         }
         if (ATIS_AIRPORTS.has(apt.icao)) html += atisDetailHtml(apt.icao);
+        if (RELAY_ATIS_AIRPORTS.has(apt.icao)) html += ratisDetailHtml(apt.icao);
       } else {
         const da = fmtDA(m.temp, m.altim, m.elev);
         if (old) html += oldNoteHtml();
@@ -1955,6 +2039,8 @@
 
         // D-ATIS between the TAF and runway winds (ATIS_AIRPORTS)
         if (ATIS_AIRPORTS.has(apt.icao)) html += atisDetailHtml(apt.icao);
+        // KTOL ATIS transcript from the owner's station (v2.0), in the same place
+        if (RELAY_ATIS_AIRPORTS.has(apt.icao)) html += ratisDetailHtml(apt.icao);
 
         // Runway wind components — sketch shown whenever runway data exists (calm/variable add a note)
         const rwys = RUNWAYS[apt.icao];
@@ -2331,6 +2417,7 @@
         // longer holds back the airport cards. Last-known-good data is kept for any product whose
         // fetch fails; the outage/status logic below runs once all five have settled.
         fetchAwos();   // 1G0 AWOS card (own relay; not part of the AWC outage/status logic)
+        for (const icao of RELAY_ATIS_AIRPORTS) fetchRelayAtis(icao);   // KTOL ATIS panel (v2.0), 10-minute bucket
         const take = (url, apply) => wxFetch(url).then(v => { const l = asList(v); if (l) { apply(l); renderSoon(); } return l; });
         const [metarRes, tafRes] = await Promise.allSettled([
           take(`${AWC}/metar?ids=${IDS}&format=json`, l => {
@@ -2916,7 +3003,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v1.73";
+    const CURRENT_VERSION = "v2.0";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());

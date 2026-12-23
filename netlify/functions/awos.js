@@ -1,4 +1,10 @@
-// 1G0 AWOS relay for the dashboard (Netlify Function, Lambda-compatible).
+// 1G0 AWOS and KTOL ATIS relay for the dashboard (Netlify Function, Lambda-compatible).
+//
+// v2.0: also serves KTOL (?icao=KTOL). The owner's second receive-only station, near JEEPZ, uploads the
+// Toledo Express ATIS broadcast (118.75) to ATIS Relay, which transcribes it. KTOL is read on a 10-minute
+// bucket (the ATIS normally changes hourly) to stay inside the key's 1,000 requests a day with 1G0 and the
+// D-ATIS panels. ATIS Relay sends no report time for these community uploads; the dashboard shows when it
+// first saw each transcript. Without ?icao the function serves 1G0, as before.
 //
 // Wood County (1G0) has an AWOS-3PT that isn't on the FAA network. The owner's receive-only station
 // uploads each broadcast to ATIS Relay, which transcribes it. This function reads the latest
@@ -22,15 +28,24 @@ const ICAO = '1G0';
 const BUCKET_S = 300;                  // one upstream read per 5-minute bucket; must match AWOS_BUCKET_MS
 const CACHE_S = 300;                   // requests without a bucket, and the warm-instance memo
 const BUCKET_CACHE_S = 2 * BUCKET_S;   // a bucket URL is cached past its window, so it is fetched only once
+const RATIS_BUCKET_S = 600;            // KTOL ATIS (v2.0): one upstream read per 10-minute bucket; must match RATIS_BUCKET_MS
+const RATIS_CACHE_S = 600;
+const RATIS_BUCKET_CACHE_S = 2 * RATIS_BUCKET_S;
+// Airports this function serves; must match RELAY_ATIS_AIRPORTS (plus AWOS_ICAO) in site/index.html
+const AIRPORTS = {
+  [ICAO]: { bucket: BUCKET_S, cache: CACHE_S, bucketCache: BUCKET_CACHE_S },
+  KTOL: { bucket: RATIS_BUCKET_S, cache: RATIS_CACHE_S, bucketCache: RATIS_BUCKET_CACHE_S },
+};
 const AUDIO_CDN_S = 120;               // the signed file lasts 5 min; a cached redirect is reused for 2 min
 const UPSTREAM = 'https://atisrelay.com/api/atis_relay_airport';
-const UA = 'ASD-BGSU/1.73 (+https://aert2800wx.netlify.app)';
+const UA = 'ASD-BGSU/2.0 (+https://aert2800wx.netlify.app)';
 const AIRPORT_KEEP = ['name', 'faa_loc_id', 'elevation', 'latitude', 'longitude', 'city', 'state_code'];
 const DROP = new Set(['audio', 'feedback_token']);   // key-protected link; feedback is not ours to send
 const NOTICE = 'Unofficial. Not for operational use. Confirm on frequency.';
 
-let memo = null;    // per warm instance: { t, ttl, status, body, audio }
-let audioMemo = {}; // transcript_id -> { t, url }
+let memo = {};      // per warm instance: icao -> { t, ttl, status, body, audio }
+let audioMemo = {}; // icao -> { id, t, url } (current report only)
+let limited = null; // { t, ttl, body }: a 429 on either airport pauses both (one key, one limit)
 
 const json = (status, body, headers) => ({ statusCode: status, headers, body: JSON.stringify(body) });
 function cacheHeaders(seconds) {
@@ -44,8 +59,8 @@ const NO_STORE = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Con
 
 // Every top-level field passes through (warnings, status, anything ATIS Relay adds later) except the
 // key-protected audio link and the feedback token. The airport record is trimmed to what the card uses.
-function shapeResponse(data) {
-  const out = { icao: ICAO };
+function shapeResponse(data, icao = ICAO) {
+  const out = { icao };
   for (const [k, v] of Object.entries(data || {})) {
     if (DROP.has(k)) continue;
     if (k === 'airport' && v && typeof v === 'object') {
@@ -64,30 +79,36 @@ function shapeResponse(data) {
 }
 
 // Latest report from ATIS Relay (or this instance's memo). Returns { status, body, ttl, audio }.
-async function latest(key) {
-  if (memo && Date.now() - memo.t < memo.ttl * 1000) return { ...memo, left: Math.max(1, Math.round(memo.ttl - (Date.now() - memo.t) / 1000)) };
+async function latest(key, icao = ICAO) {
+  const cfg = AIRPORTS[icao];
+  if (limited && Date.now() - limited.t < limited.ttl * 1000) {
+    const left = Math.max(1, Math.round(limited.ttl - (Date.now() - limited.t) / 1000));
+    return { status: 503, body: limited.body, ttl: left, retryAfter: left };
+  }
+  const m = memo[icao];
+  if (m && Date.now() - m.t < m.ttl * 1000) return { ...m, left: Math.max(1, Math.round(m.ttl - (Date.now() - m.t) / 1000)) };
   let res;
   try {
-    res = await fetch(`${UPSTREAM}?icao=${ICAO}`, {
+    res = await fetch(`${UPSTREAM}?icao=${icao}`, {
       headers: { 'X-Api-Key': key, 'User-Agent': UA, Accept: 'application/json' },
       signal: AbortSignal.timeout(8000),
     });
   } catch { return { status: 502, body: { error: 'upstream_unreachable' }, ttl: 30 }; }
   if (res.status === 429) {
     const ra = Math.max(60, parseInt(res.headers.get('retry-after') || '60', 10) || 60);
-    memo = { t: Date.now(), ttl: ra, status: 503, body: { error: 'rate_limited', retry_after: ra }, audio: null };
-    return { ...memo, retryAfter: ra };
+    limited = { t: Date.now(), ttl: ra, body: { error: 'rate_limited', retry_after: ra } };
+    return { status: 503, body: limited.body, ttl: ra, retryAfter: ra };
   }
   if (res.status === 401 || res.status === 403) return { status: 502, body: { error: 'upstream_auth' }, ttl: 300 };
   if (res.status === 204) {
-    memo = { t: Date.now(), ttl: CACHE_S, status: 200, body: shapeResponse({ transcript: null, call_status: 'na' }), audio: null };
-    return memo;
+    memo[icao] = { t: Date.now(), ttl: cfg.cache, status: 200, body: shapeResponse({ transcript: null, call_status: 'na' }, icao), audio: null };
+    return memo[icao];
   }
   if (!res.ok) return { status: 502, body: { error: 'upstream_error', status: res.status }, ttl: 30 };
   let data;
   try { data = await res.json(); } catch { return { status: 502, body: { error: 'upstream_bad_json' }, ttl: 30 }; }
-  memo = { t: Date.now(), ttl: CACHE_S, status: 200, body: shapeResponse(data), audio: (data && data.audio) || null };
-  return memo;
+  memo[icao] = { t: Date.now(), ttl: cfg.cache, status: 200, body: shapeResponse(data, icao), audio: (data && data.audio) || null };
+  return memo[icao];
 }
 
 // The API's audio link (with the key) answers with a redirect to a signed file; the redirect is read,
@@ -108,38 +129,41 @@ async function signedAudioUrl(link, key) {
 exports.handler = async function handler(event) {
   const q = event.queryStringParameters || {};
   const key = process.env.ATIS_RELAY_KEY;
+  const icao = q.icao == null || q.icao === '' ? ICAO : String(q.icao).toUpperCase();
+  if (!Object.prototype.hasOwnProperty.call(AIRPORTS, icao)) return json(400, { error: 'airport_not_supported' }, NO_STORE);
+  const cfg = AIRPORTS[icao];
 
   // ---- recording ----
   if (q.audio != null) {
     if (!/^\d{1,12}$/.test(String(q.audio))) return json(400, { error: 'bad_audio_id' }, NO_STORE);
     if (!key) return json(500, { error: 'not_configured' }, NO_STORE);
     const id = String(q.audio);
-    const hit = audioMemo[id];
-    if (hit && Date.now() - hit.t < AUDIO_CDN_S * 1000) {
+    const hit = audioMemo[icao];
+    if (hit && hit.id === id && Date.now() - hit.t < AUDIO_CDN_S * 1000) {
       return { statusCode: 302, headers: { Location: hit.url, 'Cache-Control': 'no-store', 'Netlify-CDN-Cache-Control': `public, durable, s-maxage=${Math.max(1, Math.round(AUDIO_CDN_S - (Date.now() - hit.t) / 1000))}` }, body: '' };
     }
-    const cur = await latest(key);
+    const cur = await latest(key, icao);
     if (cur.status !== 200) return json(cur.status === 503 ? 503 : 502, cur.body, NO_STORE);
     if (String(cur.body.transcript_id) !== id || !cur.audio) return json(404, { error: 'audio_not_current' }, NO_STORE);
     const s = await signedAudioUrl(cur.audio, key);
     if (!s.url) return json(s.error === 'audio_expired' ? 404 : 502, { error: s.error }, NO_STORE);
-    audioMemo = { [id]: { t: Date.now(), url: s.url } };   // only the current report is kept
+    audioMemo[icao] = { id, t: Date.now(), url: s.url };   // only the current report is kept
     return { statusCode: 302, headers: { Location: s.url, 'Cache-Control': 'no-store', 'Netlify-CDN-Cache-Control': `public, durable, s-maxage=${AUDIO_CDN_S}` }, body: '' };
   }
 
   // ---- latest report ----
-  let okTtl = CACHE_S;
+  let okTtl = cfg.cache;
   if (q.b != null && q.b !== '') {
-    const b = Number(q.b), cur = Math.floor(Date.now() / 1000 / BUCKET_S);
+    const b = Number(q.b), cur = Math.floor(Date.now() / 1000 / cfg.bucket);
     if (!/^\d+$/.test(String(q.b)) || Math.abs(b - cur) > 1) return json(400, { error: 'bad_bucket', bucket: cur }, NO_STORE);
-    okTtl = BUCKET_CACHE_S;
+    okTtl = cfg.bucketCache;
   }
   if (!key) return json(500, { error: 'not_configured' }, cacheHeaders(60));
-  const r = await latest(key);
+  const r = await latest(key, icao);
   if (r.retryAfter) return json(503, r.body, { ...cacheHeaders(r.retryAfter), 'Retry-After': String(r.retryAfter) });
   if (r.status !== 200) return json(r.status, r.body, cacheHeaders(r.left || r.ttl));
-  return json(200, r.body, cacheHeaders(r.left && r.left < CACHE_S ? r.left : okTtl));
+  return json(200, r.body, cacheHeaders(r.left && r.left < cfg.cache ? r.left : okTtl));
 };
 
 // for tests
-exports._internals = { ICAO, BUCKET_S, CACHE_S, AUDIO_CDN_S, UA, NOTICE, shapeResponse, reset: () => { memo = null; audioMemo = {}; } };
+exports._internals = { ICAO, BUCKET_S, CACHE_S, RATIS_BUCKET_S, AIRPORTS, AUDIO_CDN_S, UA, NOTICE, shapeResponse, reset: () => { memo = {}; audioMemo = {}; limited = null; } };

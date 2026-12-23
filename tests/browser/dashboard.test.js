@@ -49,13 +49,13 @@ test('17 airport cards: 1G0 AWOS first, then the 16 METAR airports', async () =>
     for (const [g] of Object.entries(GROUPS)) {
       await showGroup(d.page, g);
       const missingRaw = await d.page.$$eval('#airportCards .card', cards => cards
-        .filter(c => !c.querySelector('.awos-frame'))
+        .filter(c => !c.querySelector('.awos-body .awos-frame'))   // the 1G0 card (the KTOL ATIS panel has a frame too, v2.0)
         .filter(c => !/METAR|SPECI/.test((c.querySelector('.raw-metar') || {}).textContent || ''))
         .map(c => c.querySelector('.airport-name').textContent));
       assert.deepEqual(missingRaw, [], `cards without a raw METAR on the ${g} tab`);
     }
     await showGroup(d.page, 'local');
-    assert.equal(await d.page.$$eval('#airportCards .card .awos-frame', f => f.length), 1, '1G0 transcript frame');
+    assert.equal(await d.page.$$eval('#airportCards .card .awos-body .awos-frame', f => f.length), 1, '1G0 transcript frame');
   } finally { await d.close(); }
 });
 
@@ -295,5 +295,41 @@ test('refresh icon spins for at least about a second, even when data comes back 
     assert.ok(off && off[0] - on[0] >= 950 && off[0] - on[0] < 1600, `spin lasts about a second: ${JSON.stringify(log)}`);
     assert.equal(await d.page.$eval('#refreshBtn svg', s => s.style.animation), '', 'and then stops');
     assert.deepEqual(d.state.errors, []);
+  } finally { await d.close(); }
+});
+
+test('KTOL ATIS panel (v2.0): collapsed with letter and first-seen time; opens to the label, transcript, Play button, notice and attribution; no autoplay', async () => {
+  const d = await openDashboard();
+  try {
+    await waitForAlerts(d.page, d.state);
+    const sum = d.page.locator('details[data-key="ratis-KTOL"] > summary');
+    await sum.waitFor();
+    assert.match(await sum.innerText(), /^ATIS \(transcribed\) — Information Q · first seen \d{4}Z$/);
+    assert.equal(await d.page.$eval('details[data-key="ratis-KTOL"]', e => e.open), false, 'collapsed by default');
+    await sum.click();
+    const panel = d.page.locator('details[data-key="ratis-KTOL"] .atis-wrap');
+    const text = await panel.innerText();
+    assert.match(text, /Transcribed from the KTOL ATIS broadcast — may contain errors/);
+    assert.match(text, /TOLEDO EXPRESS airport INFO Q, 1853 Z/);
+    assert.ok(text.includes(ATIS_NOTICE));
+    assert.match(text, /Data: ATIS Relay · Status: ready/);
+    assert.equal(await panel.locator('a[href="https://atisrelay.com"]').count(), 1);
+    const play = panel.locator('button[data-awos-play="2"][data-awos-icao="KTOL"]');
+    assert.equal(await play.innerText(), 'Play ATIS Recording');
+    // the panel is inside the KTOL card, after the TAF and before the runway winds
+    const order = await d.page.evaluate(() => {
+      const card = document.querySelector('details[data-key="ratis-KTOL"]').closest('.card');
+      const keys = [...card.querySelectorAll('details')].map(e => e.dataset.key || e.querySelector('summary').textContent.trim());
+      return { name: card.querySelector('.airport-name').textContent.trim(), keys };
+    });
+    assert.equal(order.name, 'KTOL');
+    assert.ok(order.keys.indexOf('ratis-KTOL') > order.keys.findIndex(k => /^taf-/.test(k)) && order.keys.indexOf('ratis-KTOL') < order.keys.indexOf('rwy-KTOL'), JSON.stringify(order.keys));
+    // nothing plays until Play is pressed; then the KTOL recording is asked for with its icao
+    assert.deepEqual(d.state.audio, []);
+    await play.click();
+    await d.page.waitForTimeout(500);
+    assert.ok(d.state.audio.some(u => /\/\.netlify\/functions\/awos\?icao=KTOL&audio=2$/.test(u)), JSON.stringify(d.state.audio));
+    assert.deepEqual(d.state.errors.filter(e => !/audio|media|404|Failed to load resource/i.test(e)), []);
+    assert.deepEqual(d.state.unexpected, []);
   } finally { await d.close(); }
 });
