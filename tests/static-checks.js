@@ -269,6 +269,12 @@ check('v2.2 relay fetches read the body under the timeout (fetchJsonT), not fetc
 check('v2.2 AWC 204 is an empty list', (src.match(/if \(r\.status === 204\) return \[\];/g) || []).length === 2);
 check('v2.2 TFR modal and link escaped; flight category only from the known set', /rows\.push\(\['State', esc\(props\.STATE\)\]\)/.test(src) && /href="\$\{esc\(t\.detailUrl\)\}"/.test(src) && /if \(!FLT_CATS\.has\(cat\)\) cat = null;/.test(src) && !/<span class="cat-badge cat-\$\{cat\}" style/.test(src));
 
+// ---- 16. efficiency (v2.3) --------------------------------------------------------------------------
+check('v2.3 identical HTML is not rewritten', /if \(container\._lastHtml === html && container\.innerHTML\) return;/.test(src));
+check('v2.3 chart images bust per time slot, never per millisecond', /function chartBust\(url, ms, now = Date\.now\(\)\)/.test(src) && !/'t=' \+ Date\.now\(\)|'\?t=' \+ Date\.now\(\)/.test(src));
+check('v2.3 1G0 and KTOL skip the bucket they already have', /_awosOkBucket === awosBucket\(\)/.test(src) && /_ratisOkBucket\[icao\] === ratisBucket\(\)/.test(src));
+check('v2.3 main header animation pauses under the Briefing View and the Weather Station', (src.match(/headerFxCovered\(\);/g) || []).length === 4 && /_hdrFx\.setPaused\(briefOpen\(\) \|\| stationOpen\(\)\)/.test(src));
+
 // ---- report -----------------------------------------------------------------------------
 for (const p of passes) console.log('  ok   ' + p);
 for (const f of failures) console.log('  FAIL ' + f);

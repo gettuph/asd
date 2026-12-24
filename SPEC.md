@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v2.2** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v2.3** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -179,6 +179,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's
 - **Season palette:** winter steel blue, spring forest green, summer navy-blue, fall amber. It turns darker after 8 PM ET.
 - **Condition overrides:** MVFR, IFR, LIFR, thunderstorm or CB, snow, dense fog, and an active Air Quality Alert each have their own gradient. Gradients fade over 2 seconds.
 - **Text:** header text turns white once the theme applies, so it always contrasts with the background.
+- **Animation work (v2.3):** at most about 30 frames a second, with motion scaled by elapsed time (same speed on 60 Hz and 120 Hz screens). The main header's animation pauses while the Briefing View or the 1G0 Weather Station covers it, and no lightning timers run while the page is hidden.
 - **Precipitation animation (canvas):**
   - Rain (`-RA`/`DZ`, `RA`, `+RA`) uses 38, 75, or 110 particles.
   - Snow (`-SN`/`SG`, `SN`, `+SN`) uses 28, 52, or 80 particles.
@@ -251,14 +252,14 @@ The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's
 | Item | Interval |
 |---|---|
 | METAR, TAF, PIREP, SIGMET, G-AIRMET | 2 min, plus one retry 8 s after an empty or failed METAR or TAF response. AWC's "204 No Content" is an empty list (v2.2: no PIREPs clears the old ones, with no fallback requests). An empty TAF reply keeps the last TAFs (v2.2). A cycle given up on after 60 s can't change anything when it finishes late (v2.2) |
-| Radar, prog, and SPC images | 5 min, with a cache-buster |
+| Radar, prog, and SPC images | 5 min, with a cache-buster per time slot (v2.3, `chartBust`): radar changes slot every 5 min, the prog and SPC charts every 15 min (the servers' own `max-age=900`), so an image asked for twice in one slot comes from the browser cache, and the Briefing View's radar is the same download as the main page's |
 | TFR check | 5 min |
 | Version check | 5 min |
 | Airport lookup | on demand only (Go / Enter) |
 | D-ATIS (KDTW, KCLE, KCMH, KIND) | per airport, only while its panel is open: on open, then every 10 min; Refresh button at most once per 5 min (function serves one cached copy per 5-min bucket) |
-| 1G0 AWOS | with each 2-min weather refresh (at most once a minute); the function serves one cached copy per 5-min bucket |
-| KTOL ATIS (transcribed, v2.0) | with each 2-min weather refresh (at most once a minute); the function serves one cached copy per 10-min bucket |
-| FAA runway footprints | once per page load, served from a 56-day localStorage cache |
+| 1G0 AWOS | with each 2-min weather refresh (at most once a minute), but after a good reply not again until the next 5-min bucket (v2.3: the function has nothing newer before then); after a failure, on the next cycle as before |
+| KTOL ATIS (transcribed, v2.0) | the same, with its 10-min bucket (v2.3) |
+| FAA runway footprints | once per page load, served from a 56-day localStorage cache. Since v2.3 a saved copy is used at once even past its date until a refetch works, a refetch where some airports fail keeps their old footprints, and such a partial result is retried in a day instead of 56 days |
 | NWS alerts | 15 min |
 | Winds aloft (Open-Meteo) | 60 min |
 | BG high/low (Open-Meteo) | 60 min, and again at 00:01 Bowling Green time so the new day shows at once (v1.66; `msToBGMidnight`, which also lands on 00:01 on daylight-saving nights) |
@@ -267,7 +268,8 @@ The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's
 
 - **Pull-to-refresh** (touch): pulling 75 px or more reloads the page. Short pulls, `touchcancel`, and drags inside modals, maps, iframes, or scrolled areas reset without reloading.
 - **Refresh button:** triggers a data refresh. Its icon spins while the refresh runs and for at least 1 second (`REFRESH_SPIN_MIN_MS`, v1.69), so a press is always visible even when the data comes back from cache in milliseconds.
-- **Catching up (v1.51):** a full refresh (the same as the Refresh button) runs when the computer wakes from sleep (the page notices a gap of more than 90 s between its 15-s ticks), when a page is restored from the back/forward cache, when the network comes back, and when the stale check finds our copy out of date. Showing the tab or focusing the window refreshes only what is out of date (weather older than 60 s; winds aloft older than an hour or past its valid time). Resume refreshes are at most one per 30 s. A fetch cycle that has run for over 60 s (e.g. a request stalled during sleep) is abandoned and a new one starts (since v2.2 the abandoned cycle's late replies, outage banner, status line and retry are ignored); every AWC request's timeout stays armed until its body is read.
+- **Refresh presses (v2.3):** pressing Refresh again within a minute repeats only the weather (which coalesces anyway); the NWS alerts, TFRs, winds aloft and BG forecast run at most once a minute (`startedRecently`). Re-renders that produce the same HTML don't rewrite the cards or the Region column (`setHTMLPreservingDetails`), so a tap or a text selection isn't lost mid-rebuild.
+- **Catching up (v1.51):** a full refresh (the same as the Refresh button) runs when the computer wakes from sleep (the page notices a gap of more than 90 s between its 15-s ticks), when a page is restored from the back/forward cache, when the network comes back, and when the stale check finds our copy out of date. Showing the tab or focusing the window refreshes only what is out of date (weather older than 60 s; winds aloft older than an hour or past its valid time). Resume refreshes are at most one per 30 s; since v2.3 a wake-from-sleep full refresh is held back only by another full one, so the visibility or focus event that fires first can't swallow it. A fetch cycle that has run for over 60 s (e.g. a request stalled during sleep) is abandoned and a new one starts (since v2.2 the abandoned cycle's late replies, outage banner, status line and retry are ignored); every AWC request's timeout stays armed until its body is read.
 - **Load order (v1.45):** the five AWC requests start together and each product is shown as soon as it arrives (`renderSoon` coalesces renders), so airport cards appear when the METARs land instead of waiting for the slowest product; the status line and outage logic run once all five settle. Charts (radar, prog, SPC images) and Special Use Airspace start at page load, not after the weather data.
 
 ## 12. Display rules

@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v2.2</title>
+  <title>Aviation Situation Dashboard v2.3</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -582,7 +582,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v2.2&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v2.3&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -783,6 +783,7 @@
     const FAA_RWY_URL = "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Runways/FeatureServer/0/query";
     const RWY_GEO_KEY = "asd.rwygeo.v3";   // v3 (v1.52): 1G0 added, so older caches are refetched
     const RWY_GEO_TTL = 56 * 86400000; // FAA republishes the layer every 56 days
+    const RWY_GEO_RETRY_MS = 86400000; // v2.3: after a fetch where some airports failed, try again in a day
     let runwayGeo = {};                // icao -> [{le, he, a:{x,y}, b:{x,y}, hdg, len, width}] in metres E/N of the airport point
 
     function runwayEnds(rwys) {
@@ -903,10 +904,15 @@
       return best.sort((p, q) => q.len - p.len);
     }
     async function fetchRunwayGeo() {
-      try {
-        const c = JSON.parse(localStorage.getItem(RWY_GEO_KEY) || "null");
-        if (c && c.t && Date.now() - c.t < RWY_GEO_TTL && c.data) { runwayGeo = c.data; renderAirportsOnly(); return; }
-      } catch {}
+      // v2.3: any saved copy is used right away, even past its date, until a new fetch succeeds; a fetch
+      // where some airports failed keeps their old footprints and is retried in a day, not in 56 days
+      let c = null;
+      try { c = JSON.parse(localStorage.getItem(RWY_GEO_KEY) || "null"); } catch {}
+      if (c && c.data && typeof c.data === "object") {
+        runwayGeo = c.data; renderAirportsOnly();
+        const until = c.until || (c.t ? c.t + RWY_GEO_TTL : 0);
+        if (Date.now() < until) return;
+      } else c = null;
       const d = 0.03; // ~1.6 nm half-width envelope around the airport point
       const results = await Promise.all(AIRPORTS.map(async apt => {
         const qs = new URLSearchParams({
@@ -920,12 +926,16 @@
           return [apt.icao, parseFaaRunways(j.features, apt.lat, apt.lon)];
         } catch { return [apt.icao, null]; }
       }));
-      const geo = {};
-      let got = 0;
-      for (const [icao, list] of results) if (list && list.length) { geo[icao] = list; got++; }
-      if (!got) return; // keep whatever we had (stale cache or the heading table)
+      const geo = { ...(c ? c.data : {}) };
+      let got = 0, failed = 0;
+      for (const [icao, list] of results) {
+        if (list == null) { failed++; continue; }        // request failed: keep the old footprints, if any
+        if (list.length) { geo[icao] = list; got++; } else delete geo[icao];   // the FAA has none for it
+      }
+      if (!got && failed) return; // nothing new: keep whatever we had (saved copy or the heading table)
       runwayGeo = geo;
-      try { localStorage.setItem(RWY_GEO_KEY, JSON.stringify({ t: Date.now(), data: geo })); } catch {}
+      const now = Date.now();
+      try { localStorage.setItem(RWY_GEO_KEY, JSON.stringify({ t: now, until: now + (failed ? RWY_GEO_RETRY_MS : RWY_GEO_TTL), data: geo })); } catch {}
       renderAirportsOnly();
     }
 
@@ -1044,6 +1054,13 @@
       "gairmet": "/awc/gairmet/",
     };
 
+    // Refresh presses and wake-ups re-run these; a run that started under a minute ago is enough (v2.3:
+    // five quick presses made 85 NWS alert requests)
+    const _lastStart = {};
+    function startedRecently(name, ms = 60000, now = Date.now()) {
+      if (_lastStart[name] && now - _lastStart[name] < ms) return true;
+      _lastStart[name] = now; return false;
+    }
     // fetch() with an AbortController timeout — used by every non-AWC request
     function fetchT(url, ms = 8000, opts = {}) {
       const ctrl = new AbortController();
@@ -1452,7 +1469,7 @@
         else if (r.ok && j && !j.error) { atisData[icao] = { data: j, t: Date.now() }; delete atisErr[icao]; }
         else atisErr[icao] = atisErrText(j && j.error, r.status);
       } catch { atisErr[icao] = "network error"; }
-      finally { _atisInflight[icao] = false; renderAirportsOnly(); }
+      finally { _atisInflight[icao] = false; renderSoon(); }
     }
     // <details> fires "toggle" (it doesn't bubble, so listen in the capture phase)
     document.addEventListener("toggle", e => {
@@ -1501,6 +1518,7 @@
     let awosGood = null;     // { data, t, m } newest reply that had a transcript (kept when later replies have none)
     let awosErr = null;
     let _awosInflight = false, _awosTried = 0;
+    let _awosOkBucket = null;   // v2.3: bucket of the last good reply; nothing new can come until the next bucket
     let _awosPlay = { id: null, state: "idle" };   // recording: idle | loading | playing | paused | error
 
     const AWOS_NUM = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, niner: 9,
@@ -1757,17 +1775,17 @@
       return !!(g && g.ms && (now - g.ms) / 60000 >= AWOS_STALE_MIN);
     }
     async function fetchAwos() {
-      if (_awosInflight || (_awosTried && Date.now() - _awosTried < 60000)) return;
+      if (_awosInflight || (_awosTried && Date.now() - _awosTried < 60000) || _awosOkBucket === awosBucket()) return;
       _awosTried = Date.now();
       _awosInflight = true;
       try {
         const { r, j } = await fetchJsonT(`/.netlify/functions/awos?b=${awosBucket()}`, 12000);
         if (r.ok && j && !j.error) {
-          awosLatest = { data: j, t: Date.now() }; awosErr = null;
+          awosLatest = { data: j, t: Date.now() }; awosErr = null; _awosOkBucket = awosBucket();
           if (typeof j.transcript === "string" && j.transcript.trim()) awosGood = { data: j, t: Date.now(), m: parseAwos(j.transcript, awosReportMs(j)) };
         } else awosErr = atisErrText(j && j.error, r.status);
       } catch { awosErr = "network error"; }
-      finally { _awosInflight = false; renderAirportsOnly(); renderBriefModal(false); renderStationModal(); }
+      finally { _awosInflight = false; renderSoon(); renderBriefModal(false); renderStationModal(); }
     }
     // Recording: one <audio> element outside the cards (cards are rebuilt every refresh); plays only on click
     function awosAudioEl() {
@@ -1833,16 +1851,17 @@
     let ratisGood = {};     // icao -> { data, t, first } newest reply that had a transcript
     let ratisSeen = {};     // icao -> { id, t } the transcript on show and when this page first saw it
     let ratisErr = {}, _ratisInflight = {}, _ratisTried = {};
+    let _ratisOkBucket = {};   // v2.3: icao -> bucket of the last good reply (the function has nothing newer until the next one)
     function ratisBucket(now = Date.now()) { return Math.floor(now / RATIS_BUCKET_MS); }
     async function fetchRelayAtis(icao) {
-      if (!RELAY_ATIS_AIRPORTS.has(icao) || _ratisInflight[icao] || (_ratisTried[icao] && Date.now() - _ratisTried[icao] < 60000)) return;
+      if (!RELAY_ATIS_AIRPORTS.has(icao) || _ratisInflight[icao] || (_ratisTried[icao] && Date.now() - _ratisTried[icao] < 60000) || _ratisOkBucket[icao] === ratisBucket()) return;
       _ratisTried[icao] = Date.now();
       _ratisInflight[icao] = true;
       try {
         const { r, j } = await fetchJsonT(`/.netlify/functions/awos?icao=${encodeURIComponent(icao)}&b=${ratisBucket()}`, 12000);
         if (r.ok && j && !j.error) {
           const now = Date.now();
-          ratisLatest[icao] = { data: j, t: now }; delete ratisErr[icao];
+          ratisLatest[icao] = { data: j, t: now }; delete ratisErr[icao]; _ratisOkBucket[icao] = ratisBucket(now);
           if (typeof j.transcript === "string" && j.transcript.trim()) {
             const id = j.transcript_id != null ? String(j.transcript_id) : j.transcript;
             if (!ratisSeen[icao] || ratisSeen[icao].id !== id) ratisSeen[icao] = { id, t: now };
@@ -1850,7 +1869,7 @@
           }
         } else ratisErr[icao] = atisErrText(j && j.error, r.status);
       } catch { ratisErr[icao] = "network error"; }
-      finally { _ratisInflight[icao] = false; renderAirportsOnly(); }
+      finally { _ratisInflight[icao] = false; renderSoon(); }
     }
     // The transcript on the panel: the newest one, kept when later replies have none, dropped a day after first seen
     function ratisShown(icao, now = Date.now()) {
@@ -2017,6 +2036,10 @@
     // Open <details data-key> elements survive innerHTML rebuilds (TAF, Runway winds, SUA).
     let _openKeys = new Set();
     function setHTMLPreservingDetails(container, html) {
+      // v2.3: most re-renders produce the same HTML; rewriting it anyway cleared text selections and could
+      // swallow a tap mid-rebuild. Open/closed panels are left as they are when nothing is rewritten.
+      if (container._lastHtml === html && container.innerHTML) return;
+      container._lastHtml = html;
       container.querySelectorAll('details[data-key][open]').forEach(d => _openKeys.add(d.dataset.key));
       container.querySelectorAll('details[data-key]:not([open])').forEach(d => _openKeys.delete(d.dataset.key));
       container.innerHTML = html;
@@ -2815,13 +2838,18 @@
     let activeRadarKey = 'centgrlakes', activeProgKey = 'sfc';
     try { const k = localStorage.getItem('asd.radar'); if (k && RADAR_URLS[k]) activeRadarKey = k; } catch {}
     const SPC_URL = 'https://www.spc.noaa.gov/products/outlook/day1otlk.png';
+    // Cache-buster per time slot, not per millisecond (v2.3): the same chart within a slot comes from the
+    // browser cache, and the main page and the Briefing View share one radar download. Radar loops change
+    // every few minutes (5-min slot); the prog and SPC charts a few times a day (15-min slot, the servers'
+    // own max-age=900).
+    const RADAR_SLOT_MS = 300000, CHART_SLOT_MS = 900000;
+    function chartBust(url, ms, now = Date.now()) { return url + (url.includes('?') ? '&' : '?') + 't=' + Math.floor(now / ms); }
     function refreshCharts() {
       if (document.hidden) return;
-      const bust = url => url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
-      const set = (id, url) => { const el = document.getElementById(id); if (el) el.src = bust(url); };
-      if (RADAR_URLS[activeRadarKey]) set('radarImg', RADAR_URLS[activeRadarKey][0]);
-      if (PROG_URLS[activeProgKey])   set('progImg',  PROG_URLS[activeProgKey][0]);
-      set('spcImg', SPC_URL);
+      const set = (id, url, ms) => { const el = document.getElementById(id); if (el) el.src = chartBust(url, ms); };
+      if (RADAR_URLS[activeRadarKey]) set('radarImg', RADAR_URLS[activeRadarKey][0], RADAR_SLOT_MS);
+      if (PROG_URLS[activeProgKey])   set('progImg',  PROG_URLS[activeProgKey][0], CHART_SLOT_MS);
+      set('spcImg', SPC_URL, CHART_SLOT_MS);
     }
 
     function setupRadarTabs() {
@@ -2938,12 +2966,13 @@
 
     // ========== REFRESH ==========
     function refreshAll() {
-      fetchData();
-      fetchBGForecast();
-      refreshCharts();
-      checkTFRs();
-      fetchWindsAloft();
-      setTimeout(fetchAlerts, 3000); // let weather load first
+      fetchData();   // coalesces on its own
+      // v2.3: repeated presses within a minute don't repeat these (their own timers keep running as before)
+      if (!startedRecently("bgForecast")) fetchBGForecast();
+      refreshCharts();   // same-slot images come from the browser cache (chartBust)
+      if (!startedRecently("tfr")) checkTFRs();
+      if (!startedRecently("windsAloft")) fetchWindsAloft();
+      setTimeout(fetchAlerts, 3000); // let weather load first (fetchAlerts skips a run started under a minute ago)
       // Manual refresh restarts the 2-min cycle so it doesn't fire again seconds later
       clearInterval(_dataTimer);
       _dataTimer = setInterval(fetchData, 120000);
@@ -3058,7 +3087,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v2.2";
+    const CURRENT_VERSION = "v2.3";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -3159,9 +3188,8 @@
     }
     function refreshBriefImages() {
       if (!briefOpen() || document.hidden) return;
-      const bust = u => u + '?t=' + Date.now();
-      document.getElementById('briefProg').src  = bust(BRIEF_PROG_URL);
-      document.getElementById('briefRadar').src = bust(BRIEF_RADAR_URL);
+      document.getElementById('briefProg').src  = chartBust(BRIEF_PROG_URL, CHART_SLOT_MS);
+      document.getElementById('briefRadar').src = chartBust(BRIEF_RADAR_URL, RADAR_SLOT_MS);   // same URL as the main radar (v2.3)
     }
     function updateBriefClock() {
       if (!briefOpen()) return;
@@ -3172,6 +3200,7 @@
     function openBriefModal() {
       document.getElementById('briefModal').classList.add('active');
       document.body.style.overflow = 'hidden';
+      headerFxCovered();
       _briefLastOb = null;
       renderBriefModal(true);
       refreshBriefImages();
@@ -3181,6 +3210,7 @@
     function closeBriefModal() {
       document.getElementById('briefModal').classList.remove('active');
       document.body.style.overflow = '';
+      headerFxCovered();
       document.getElementById('briefBtn').style.opacity = '0.55';
     }
     document.getElementById('briefBtn').addEventListener('click', () => briefOpen() ? closeBriefModal() : openBriefModal());
@@ -3346,6 +3376,7 @@
     function openStationModal() {
       document.getElementById('stationModal').classList.add('active');
       document.body.style.overflow = 'hidden';
+      headerFxCovered();
       renderStationModal();
       updateStationClock();
       stationFxStart();
@@ -3355,6 +3386,7 @@
       if (!stationOpen()) return;
       document.getElementById('stationModal').classList.remove('active');
       stationFxStop();
+      headerFxCovered();
       if (!briefOpen()) document.body.style.overflow = '';
       document.getElementById('stationBtn').style.opacity = '0.55';
     }
@@ -3458,7 +3490,7 @@
 
     // ========== NWS ALERTS ==========
     async function fetchAlerts() {
-      if (document.hidden) return;
+      if (document.hidden || startedRecently("alerts")) return;
       await Promise.allSettled(AIRPORTS.map(async apt => {
         try {
           const r = await fetchT(`/nws/alerts/active?point=${apt.lat},${apt.lon}&status=actual`);
@@ -3478,7 +3510,7 @@
           weatherData.alerts[apt.icao] = alerts;
         } catch (e) { /* fail silently — alerts are supplementary */ }
       }));
-      render();
+      renderSoon();
     }
 
     // ========== TFR MAP MODAL ==========
@@ -3717,6 +3749,10 @@
       const ctx = cvs.getContext('2d');
       let animId = null, ptcls = [], fx = null;
       let ltgCfg = null, ltgStrikes = [], ltgTimer = null;
+      // v2.3: paused while a full-screen view covers this header; at most ~30 frames a second, with motion
+      // scaled by elapsed time so rain and snow fall at the same speed on 60 Hz and 120 Hz screens
+      let paused = false, lastTs = 0, lastDraw = 0;
+      const FRAME_MS = 1000 / 30;
 
       function resize() {
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3772,8 +3808,8 @@
         if (!ltgCfg) return;
         const delay = ltgCfg.interval * (0.5 + Math.random() * 1.0);
         ltgTimer = setTimeout(() => {
-          if (!ltgCfg) return;
-          if (document.hidden) { scheduleLtg(); return; } // rAF is paused — don't queue bolts nobody sees
+          ltgTimer = null;
+          if (!ltgCfg || paused || document.hidden) return; // re-armed when the page or header is visible again (v2.3)
           ltgStrikes = ltgStrikes.filter(s => Date.now() - s.born < s.dur);
           ltgStrikes.push({
             x:    30 + Math.random() * (cvs._w - 60),
@@ -3786,7 +3822,12 @@
         }, delay);
       }
 
-      function tick() {
+      function tick(ts) {
+        if (paused) { animId = null; return; }
+        const t = typeof ts === "number" ? ts : performance.now();
+        if (lastDraw && t - lastDraw < FRAME_MS - 2 && typeof ts === "number") { animId = requestAnimationFrame(tick); return; }
+        const k = lastTs ? Math.min(4, (t - lastTs) / (1000 / 60)) : 1;   // movement in 60-Hz frames
+        lastTs = lastDraw = t;
         ctx.clearRect(0, 0, cvs._w, cvs._h);
 
         // Precipitation
@@ -3796,15 +3837,15 @@
             ctx.globalAlpha = p.op;
             ctx.strokeStyle = 'rgba(185,220,255,1)';
             ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x-2,p.y+p.len); ctx.stroke();
-            p.y+=p.spd; p.x-=1;
+            p.y+=p.spd*k; p.x-=k;
             if(p.y>cvs._h){p.y=-p.len;p.x=Math.random()*cvs._w;}
           });
         } else if (fx === 'snow') {
           ctx.fillStyle='#fff';
           ptcls.forEach(p => {
-            p.sw+=p.ss; ctx.globalAlpha=p.op;
+            p.sw+=p.ss*k; ctx.globalAlpha=p.op;
             ctx.beginPath(); ctx.arc(p.x+Math.sin(p.sw)*3,p.y,p.r,0,6.283); ctx.fill();
-            p.y+=p.spd;
+            p.y+=p.spd*k;
             if(p.y>cvs._h+p.r){p.y=-p.r;p.x=Math.random()*cvs._w;}
           });
         }
@@ -3823,7 +3864,13 @@
         // restarts it when the next bolt spawns.
         const active = fx !== null || ltgStrikes.length > 0;
         animId = active ? requestAnimationFrame(tick) : null;
+        if (!animId) lastTs = 0;
       }
+      // Hidden page: no lightning timers waking it up; they start again when it shows (v2.3)
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { if (ltgTimer) { clearTimeout(ltgTimer); ltgTimer = null; } }
+        else if (ltgCfg && !paused && !ltgTimer) scheduleLtg();
+      });
 
       const api = {};
       api.startPrecip = function (type, n) {
@@ -3853,6 +3900,20 @@
         ltgCfg = null;
         ltgStrikes = [];
       };
+      // v2.3: stop drawing while a full-screen view covers this header, and pick up again afterwards
+      api.setPaused = function (on) {
+        on = !!on;
+        if (on === paused) return;
+        paused = on;
+        if (on) {
+          if (animId) { cancelAnimationFrame(animId); animId = null; }
+          if (ltgTimer) { clearTimeout(ltgTimer); ltgTimer = null; }
+          ltgStrikes = []; lastTs = 0;
+        } else {
+          if (ltgCfg && !ltgTimer) scheduleLtg();
+          if ((fx || ltgStrikes.length) && !animId) tick();
+        }
+      };
       return api;
     }
     const _hdrFx = makeHeaderFx(document.querySelector('.header'));
@@ -3881,6 +3942,8 @@
       if (_fxState.precip) _stnFx.startPrecip(..._fxState.precip); else _stnFx.stopPrecip();
       if (_fxState.ltg) _stnFx.startLightning(_fxState.ltg); else _stnFx.stopLightning();
     }
+    // The main header's animation pauses while the Briefing View or the 1G0 Weather Station covers it (v2.3)
+    function headerFxCovered() { _hdrFx.setPaused(briefOpen() || stationOpen()); }
     function stationFxStop() {
       if (!_stnFx) return;
       _stnFx.stopLightning();
@@ -4041,16 +4104,18 @@
     // the window regaining focus, or the network coming back — the same as pressing Refresh.
     // force = woke from sleep / restored page / back online / missed refresh: refresh everything (like Refresh).
     // Otherwise (tab shown, window focused): refresh only what is out of date.
-    let _lastResume = 0;
+    let _lastResume = 0, _lastForcedResume = 0;
     function resumeRefresh(force) {
       if (document.hidden) return;
       updateClocks();
       const now = Date.now();
+      // v2.3: a forced (wake-from-sleep) refresh is held back only by another forced one; a partial refresh from
+      // the visibility/focus event that fires first on wake no longer swallows it
+      if (force) { if (now - _lastForcedResume < 30000) return; _lastForcedResume = _lastResume = now; refreshAll(); return; }
       if (now - _lastResume < 30000) return;   // several resume events often fire together
       const wxOld = !weatherData.lastFetch || now - weatherData.lastFetch > 60000;
       const wa = weatherData.windsAloft;
       const windsOld = !wa || now - wa.fetchedAt > 3600000 || (wa.validEpoch && wa.validEpoch < now);
-      if (force) { _lastResume = now; refreshAll(); return; }
       if (!wxOld && !windsOld) return;
       _lastResume = now;
       if (wxOld) { fetchData(); refreshCharts(); }

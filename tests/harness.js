@@ -92,10 +92,13 @@ const exportLine = `
     ratisGood = good ? { [icao]: { data: good, t: t || now, first: first || now } } : {};
     ratisSeen = good ? { [icao]: { id: String(good.transcript_id), t: first || now } } : {};
     ratisErr = err ? { [icao]: err } : {};
-    _ratisInflight = {}; _ratisTried = {};   // the page's own load-time fetch never resolves in the harness
+    _ratisInflight = {}; _ratisTried = {}; _ratisOkBucket = {};   // the page's own load-time fetch never resolves in the harness
   },
   getAtis: icao => atisData[icao],
   getLookupSeq: () => _lookupSeq,
+  resetAwosFetch: () => { _awosInflight = false; _awosTried = 0; _awosOkBucket = null; },
+  getRunwayGeo: () => runwayGeo,
+  RWY_GEO_KEY, RWY_GEO_TTL, RADAR_SLOT_MS, CHART_SLOT_MS,
   setAwosPlay: v => { _awosPlay = v; },
   getRatis: () => ({ ratisLatest, ratisGood, ratisSeen, ratisErr }),
   RELAY_ATIS_AIRPORTS,
