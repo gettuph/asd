@@ -19,9 +19,11 @@ test('KTOL is the only relayed ATIS airport', () => {
 });
 
 test('collapsed summary: transcribed, letter, first-seen time', () => {
-  const first = Date.parse('2026-12-23T18:55:00Z');
+  // Relative to now: the panel drops a transcript a day after first seen, so a fixed date would fail a day later
+  const first = Date.now() - 10 * MIN;
+  const hhmm = new Date(first).toISOString().slice(11, 16).replace(':', '');
   x.setRatisState({ latest: reply(), good: reply(), first });
-  assert.equal(ctx.ratisSummary('KTOL'), 'ATIS (transcribed) — Information Q · first seen 1855Z');
+  assert.equal(ctx.ratisSummary('KTOL'), `ATIS (transcribed) — Information Q · first seen ${hhmm}Z`);
   x.setRatisState({});
   assert.equal(ctx.ratisSummary('KTOL'), 'ATIS (transcribed)');
 });
