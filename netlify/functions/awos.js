@@ -38,7 +38,7 @@ const AIRPORTS = {
 };
 const AUDIO_CDN_S = 120;               // the signed file lasts 5 min; a cached redirect is reused for 2 min
 const UPSTREAM = 'https://atisrelay.com/api/atis_relay_airport';
-const UA = 'ASD-BGSU/2.1 (+https://aert2800wx.netlify.app)';
+const UA = 'ASD-BGSU/2.2 (+https://aert2800wx.netlify.app)';
 const AIRPORT_KEEP = ['name', 'faa_loc_id', 'elevation', 'latitude', 'longitude', 'city', 'state_code'];
 const DROP = new Set(['audio', 'feedback_token']);   // key-protected link; feedback is not ours to send
 const NOTICE = 'Unofficial. Not for operational use. Confirm on frequency.';

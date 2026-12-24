@@ -255,25 +255,26 @@ test('Weather Station header shows the main header\'s background and precipitati
   const d = await openDashboard();
   try {
     const p = d.page;
-    const setWx = raw => p.evaluate(raw => { const k = weatherData.metars.find(m => m.icaoId === 'KTOL'); _lastThemeKey = null; applyHeaderTheme({ ...k, rawOb: raw }); }, raw);
+    // v2.2: change the stored KTOL METAR too, so a normal render (which re-reads it) keeps the injected weather,
+    // and poll for the expected pixels with a deadline instead of trusting one fixed wait (the old test flaked)
+    const setWx = raw => p.evaluate(raw => { const k = weatherData.metars.find(m => m.icaoId === 'KTOL'); k.rawOb = raw; _lastThemeKey = null; applyHeaderTheme(k); }, raw);
     const ink = sel => p.evaluate(sel => { const c = document.querySelector(sel); if (!c || !c.width) return 0; const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < x.length; i += 4) if (x[i] > 20) n++; return n; }, sel);
+    const until = async (sel, ok, what, ms = 4000) => { const end = Date.now() + ms; let n; do { n = await ink(sel); if (ok(n)) return; await p.waitForTimeout(100); } while (Date.now() < end); assert.fail(`${what} (ink ${n})`); };
     await setWx('METAR KTOL 041452Z 27012KT 3SM SN OVC012 M02/M04 A2990');
     await p.evaluate(() => openStationModal());
-    await p.waitForTimeout(500);
-    assert.ok(await ink('#stationHead > canvas') > 200, 'snow in the station header');
+    await until('#stationHead > canvas', n => n > 200, 'snow in the station header');
     assert.equal(await p.$eval('#stationHead', h => h.style.background), await p.$eval('.header', h => h.style.background), 'same background as the main header');
+    await p.evaluate(() => render());   // a normal render must not cancel it
+    await until('#stationHead > canvas', n => n > 200, 'snow survives a normal render');
     await setWx('METAR KTOL 041452Z 27012KT 5SM +RA OVC020 08/06 A2990');   // changes while open
-    await p.waitForTimeout(500);
-    assert.deepEqual(await p.evaluate(() => _fxState.precip), ['rain', 110]);
-    assert.ok(await ink('#stationHead > canvas') > 200, 'rain in the station header');
+    await p.waitForFunction(() => JSON.stringify(_fxState.precip) === JSON.stringify(['rain', 110]), null, { timeout: 4000 });
+    await until('#stationHead > canvas', n => n > 200, 'rain in the station header');
     await setWx('METAR KTOL 041452Z 27012KT 10SM CLR 08/06 A2990');
-    await p.waitForTimeout(300);
-    assert.equal(await ink('#stationHead > canvas'), 0, 'nothing when it stops');
+    await until('#stationHead > canvas', n => n === 0, 'nothing when it stops');
     await setWx('METAR KTOL 041452Z 27012KT 3SM SN OVC012 M02/M04 A2990');
     await p.evaluate(() => closeStationModal());
-    await p.waitForTimeout(300);
-    assert.equal(await ink('#stationHead > canvas'), 0, 'station header animation stops when the view closes');
-    assert.ok(await ink('.header > canvas') > 200, 'main header keeps snowing');
+    await until('#stationHead > canvas', n => n === 0, 'station header animation stops when the view closes');
+    await until('.header > canvas', n => n > 200, 'main header keeps snowing');
     assert.deepEqual(d.state.errors, []);
   } finally { await d.close(); }
 });

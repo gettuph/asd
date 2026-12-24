@@ -37,6 +37,8 @@ check('header version label == version.txt', verSmall === versionTxt, `${verSmal
 const DISCLAIMER = 'This information is for situational awareness only. It must not be used for official flight planning. Always obtain a proper weather briefing through approved sources.';
 const disclaimerCount = html.split(DISCLAIMER).length - 1;
 check('disclaimer present at least three times (page banner + briefing view + lookup modal)', disclaimerCount >= 3, `found ${disclaimerCount}`);
+// v2.2: the main page's own banner, checked on its own (the count above still passed with it deleted)
+check('disclaimer on the main page: the warning banner, word for word, before the script and outside every modal', /<!-- Warning banner -->\s*<div[^>]*>⚠️ This information is for situational awareness only\. It must not be used for official flight planning\. Always obtain a proper weather briefing through approved sources\.<\/div>/.test(html.slice(0, html.indexOf('<script'))));
 const briefBlock = html.slice(html.indexOf('id="briefModal"'), html.indexOf('class="brief-head"'));
 check('disclaimer is the first thing inside the briefing view', briefBlock.includes(DISCLAIMER));
 // v1.64 1G0 Weather Station view
@@ -85,8 +87,9 @@ check('lookup box, lookup icon, briefing, weather station + fullscreen are dimme
 const scriptStart = html.indexOf(src);
 const beforeScript = html.slice(0, scriptStart);
 const lateTargets = [];
-for (const m of src.matchAll(/^\s{4}document\.getElementById\('([^']+)'\)\.addEventListener/gm)) {
-  if (!new RegExp(`id="${m[1]}"`).test(beforeScript)) lateTargets.push(m[1]);
+// Either quote style (v2.2: a double-quoted listener slipped past the old pattern)
+for (const m of src.matchAll(/^\s{4}document\.getElementById\((['"])([^'"]+)\1\)\.addEventListener/gm)) {
+  if (!new RegExp(`id="${m[2]}"`).test(beforeScript)) lateTargets.push(m[2]);
 }
 check('top-level addEventListener targets exist before the script (no null at load)', lateTargets.length === 0, lateTargets.join(', '));
 
@@ -257,6 +260,14 @@ check('v2.1 D-ATIS: an affirmative official flag is shown', /entry && entry\.dat
 check('v2.1 functions: Retry-After read as seconds or an HTTP date, at least 60 s', [fnSrc, awosFn].every(f => /function retryAfterS\(/.test(f) && /Date\.parse\(v\)/.test(f) && /Math\.max\(60, s\)/.test(f)));
 check('v2.1 D-ATIS function: a 429 pauses every airport (one key, one limit)', /let limited = null;/.test(fnSrc) && /const wait = limitLeft\(\);\s*if \(wait\) return reply\(503/.test(fnSrc));
 check('v2.1 awos function: a recording 429 pauses everything and answers 503 with Retry-After', /if \(res\.status === 429\) \{ const ra = setLimited\(/.test(awosFn) && /if \(s\.retryAfter\) return json\(503/.test(awosFn));
+
+// ---- 15. code-review bug fixes (v2.2) --------------------------------------------------------------
+check('v2.2 header: gradient and lightning read the METAR body only (no remark lightning)', /const rawWx = \(m\.rawOb \|\| ''\)\.toUpperCase\(\)\.split\(' RMK '\)\[0\];/.test(src) && !/rmk\.includes\('LTG/.test(src));
+check('v2.2 every airport keeps its card once METARs are in (both renderers)', (src.match(/if \(!m && !outage && !\(?(Array\.isArray\(metars\) && )?metars\.length\)?\) continue;/g) || []).length === 2 && !/if \(!m && !outage\) continue;/.test(src));
+check('v2.2 fetch cycle: only the newest cycle applies replies and sets the outage/status', /const my = \+\+_cycleSeq, live = \(\) => my === _cycleSeq;/.test(src) && /if \(l && live\(\)\)/.test(src) && /if \(!live\(\)\) return;/.test(src));
+check('v2.2 relay fetches read the body under the timeout (fetchJsonT), not fetchT', (src.match(/await fetchJsonT\(`\/\.netlify\/functions\/(atis|awos)/g) || []).length === 3 && !/fetchT\(`\/\.netlify\/functions/.test(src));
+check('v2.2 AWC 204 is an empty list', (src.match(/if \(r\.status === 204\) return \[\];/g) || []).length === 2);
+check('v2.2 TFR modal and link escaped; flight category only from the known set', /rows\.push\(\['State', esc\(props\.STATE\)\]\)/.test(src) && /href="\$\{esc\(t\.detailUrl\)\}"/.test(src) && /if \(!FLT_CATS\.has\(cat\)\) cat = null;/.test(src) && !/<span class="cat-badge cat-\$\{cat\}" style/.test(src));
 
 // ---- report -----------------------------------------------------------------------------
 for (const p of passes) console.log('  ok   ' + p);

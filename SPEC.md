@@ -1,6 +1,6 @@
 # Specification: Aviation Situation Dashboard
 
-Current version: **v2.1** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
+Current version: **v2.2** (`CURRENT_VERSION` in `site/index.html` and `site/version.txt`).
 Reference point: 1G0, Wood County Airport, Bowling Green, OH (41.39, -83.63). All distances are in nautical miles from 1G0 unless noted.
 
 ## 1. Architecture
@@ -54,10 +54,10 @@ There are 17 airports in three distance groups. Each has ICAO code (FAA ID for 1
 
 ## 4. Airport cards
 
-Each card shows, in this order:
+Each card shows, in this order. Every airport keeps its card once the first METARs are in (v2.2; AGENTS rule 4): an airport left out of a METAR reply keeps its last report for up to 24 hours (`mergeMetars`), with its age, stale warning and 3-hour gray-out; with no report at all the card says "No current METAR available" and still shows its TAF and ATIS panels.
 
 1. **Header:** ICAO code, name, flight-category badge, and observation age.
-   - Age color: green for 60 min or less, yellow for 61–74 min, red for 75 min or more.
+   - Age color: green for 60 min or less, yellow for 61–74 min, red for 75 min or more. Past 48 hours the age reads in days ("3 days ago", v2.2; it used to go blank).
    - NWS alert badges sit on the right.
    - **Old reports (v1.71; `isOldReport`, `OLD_REPORT_MIN` = 180):** once the report is 3 hours or more past its observation time, the card shows "No new report in over 3 hours" above the report, and the raw METAR, decoded fields, and runway-winds sketch are grayed out (`.rpt-old`: half opacity, grayscale; still readable). The flight-category badge turns gray (`.cat-old`). The observation time and red age, the TAF, D-ATIS, and the stale banner are unchanged. Same rule on the 1G0 card (§7) and the briefing view's 1G0 pane (§9). It clears on the next render once a newer report arrives.
 2. **Raw METAR:** monospace, not color-coded. It wraps only at spaces, never in the middle of a group.
@@ -78,7 +78,7 @@ Each card shows, in this order:
    - Summary once loaded: "D-ATIS — Arrival I · Departure V" (KDTW and KCLE publish separate arrival and departure ATIS) or "D-ATIS — Information C" (KCMH, KIND). Before loading: "D-ATIS — arrival & departure" for airports in `ATIS_SPLIT` (KDTW, KCLE), plain "D-ATIS" for the rest. Single-ATIS airports show one "ATIS — Information C" block.
    - Top line (caution colors): "⚠️ Unofficial. Not for operational use. Confirm on frequency." — ATIS Relay's required notice, word for word, on its own.
    - Arrival and Departure blocks: "Arrival — Information I", issue time from `DATISTime` (DDHHMM UTC) with age, and the full ATIS text as issued, unedited. An ATIS more than 65 minutes old adds "This ATIS is more than an hour old and may be out of date." Airports with a single combined ATIS show one "ATIS" block.
-   - Any other message ATIS Relay returns (a different `notice`, or unknown text fields) is shown, never dropped. A failed refresh keeps the last report and says "Couldn't refresh D-ATIS (reason). Showing the report received HHMMZ."; with nothing cached it says "D-ATIS unavailable right now (reason)." The last report is kept for at most 24 hours after it arrived, then dropped from the summary, the panel, and memory (`atisEntry`, `ATIS_KEEP_MS`; ATIS Relay terms, v2.1).
+   - Any other message ATIS Relay returns (a different `notice`, or unknown text fields) is shown, never dropped. A failed refresh keeps the last report and says "Couldn't refresh D-ATIS (reason). Showing the report received HHMMZ."; with nothing cached it says "D-ATIS unavailable right now (reason)." A reply that isn't readable D-ATIS (not an object, or a record without text) counts as a failed refresh and keeps the last report (v2.2). The browser's 12-second timeout covers reading the reply too (`fetchJsonT`, v2.2; also for 1G0 and KTOL). The last report is kept for at most 24 hours after it arrived, then dropped from the summary, the panel, and memory (`atisEntry`, `ATIS_KEEP_MS`; ATIS Relay terms, v2.1).
    - Footer: "Data: ATIS Relay" linked to https://atisrelay.com · "Digital ATIS from FAA SWIM — **NOT FOR OPERATIONAL USE**" (the FAA SWIM warning the API terms require, in bold, next to the source), " · Marked official by ATIS Relay" if `official` is ever true (v2.1), and a Refresh button on the right. Refresh fetches right away ("Refreshing…") but works at most once per 5 minutes after the last fetch (`ATIS_MANUAL_MS`); while locked it is dimmed and reads "Refresh available HHMMZ", and it re-enables itself when the lockout ends. The function enforces the same 5-minute window.
    - Also shown during an AWC outage (after the TAF), since it doesn't depend on AWC.
 6. **Runway winds** (collapsible): a north-up SVG sketch (`runwaySketchSvg`) of the airport's actual runway layout. It is always shown when runway data exists.
@@ -90,9 +90,7 @@ Each card shows, in this order:
    - The favored end (`bestRunwayEnd`: greatest headwind, ties to the smaller crosswind) gets a green pill and its runway is drawn darker.
    - ViewBox 440×360; the SVG fills the card up to 460 px wide, so label text runs from about 10.5 px on a phone to 15 px on a wide card.
    - Calm → sketch with designators only plus "Calm — no crosswind component"; Variable → sketch with designators only plus "Variable at X kt — crosswind component indeterminate". No arrow, no components, no pill in either case.
-7. **Remaining callouts:** fog risk from a small temperature/dewpoint spread, icing range, low altimeter, convective activity, freezing precipitation, snow, and TAF alternate analysis.
-   - They are based only on the METAR body before `RMK`.
-   - No wind callouts and no VFR/IFR summary callout.
+7. **No callouts** (removed earlier; the static checks keep them out): no fog, icing, altimeter, convective, precipitation or TAF-alternate callouts, no wind callouts and no VFR/IFR summary callout.
 
 Open `<details>` panels (TAF, runway winds, SUA) must stay open through the 2-minute re-render.
 
@@ -119,7 +117,7 @@ Wood County's AWOS-3PT (120.725) isn't long-line disseminated. The owner's recei
 
 ### 4b. KTOL ATIS panel (v2.0)
 
-The owner's second receive-only station (Toledo) records KTOL's ATIS (118.75) and uploads it to ATIS Relay, which transcribes it. KTOL has no FAA D-ATIS. On the KTOL card (cards and lookup alike, `RELAY_ATIS_AIRPORTS`), between the TAF and Runway winds:
+The owner's second receive-only station (Toledo) records KTOL's ATIS (118.75) and uploads it to ATIS Relay, which transcribes it. KTOL has no FAA D-ATIS. On the KTOL airport card (`RELAY_ATIS_AIRPORTS`; not in the airport lookup, which shows only the METAR and TAF), between the TAF and Runway winds:
 
 - **Collapsible panel** (`<details data-key="ratis-KTOL">`, closed by default, stays open or closed through re-renders). Summary: "ATIS (transcribed) — Information U · first seen 2255Z" (letter from `transcript_letter`; plain "ATIS (transcribed)" before a transcript arrives).
 - **Inside:** the label "Transcribed from the KTOL ATIS broadcast — may contain errors", then the transcript as received in a frame (never decoded or edited: KTOL has a real METAR), with **Play ATIS Recording** at its top left (same button and behaviour as the 1G0 card: click only, one shared `<audio>`, only for the current transcript with audio). Under the transcript: ATIS Relay's notice word for word, "Data: ATIS Relay" (linked), "Status: <call_status>" (always shown, including "ready", per AGENTS rule 13), "Marked official by ATIS Relay" if `official` is true, and any other message ATIS Relay sends, from the transcript on show and the newest reply (v2.1).
@@ -185,7 +183,8 @@ The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's
   - Rain (`-RA`/`DZ`, `RA`, `+RA`) uses 38, 75, or 110 particles.
   - Snow (`-SN`/`SG`, `SN`, `+SN`) uses 28, 52, or 80 particles.
 - **Lightning:**
-  - Bolt size and frequency scale with `LTG DSNT`, `OCNL`, `VC`, `FRQ`, and `CONT`, and with TS or CB in the METAR body.
+  - Bolts only for TS or CB in the METAR body (large and frequent). Remarks are never weather (owner, v2.2; AGENTS rule 3): `LTG DSNT`, `LTG VC`, `FRQ LTG`, `TSNO`, `TSE15` and the like start nothing. Before v2.2 lightning remarks scaled the bolts.
+  - The background gradient also reads the body only (v2.2): "DSNT" in a remark used to pick the snow gradient, "TSE15" or "CB DSNT" the thunderstorm one.
   - Bolts fade in and out. There is no sky flash.
 - **iOS:** the header must not use `overflow: hidden` together with sticky positioning. The canvas uses `translateZ(0)`.
 
@@ -223,6 +222,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's
   - The card's runway drawing (FAA footprints, or headings if the footprints are unavailable) sits inside the dial, turned 7° clockwise (`STN_ROT = -AWOS_MAG_VAR`) so it lines up with magnetic north, at 85% of its size so the labels have room. So 10/28 (true 090.8°) draws at about 098°, and 18/36 (true 179.4°) at about 186°. The center arrow and the green pill on the favored end are the card's; the favored end is picked from the true wind against the true runway headings, so it matches the card. Runway numbers only: no Headwind/Tailwind or XW labels, each number just beyond its own runway end, no leader lines (owner, v1.64).
   - Caption: "FAA runway footprints · magnetic north up" (or "Runway headings (FAA footprints unavailable) · magnetic north up").
   - Stale (older than 75 min): the numbers and dial dim and the stale warning shows under the numbers.
+  - Old (3 hours or more, owner, v2.2): as on the 1G0 card, the numbers and dial are grayed (`.rpt-old`), and the AWOS pane shows "No new report in over 3 hours", a gray category badge, and a grayed METAR-style line, decoded fields and transcript. The notice, attribution, ATIS Relay's warnings and Play AWOS Recording are not grayed.
 - **1G0 AWOS pane** (header "1G0 AWOS" with report time and age): category badge, NWS alert badges, "Transcribed from AWOS — may contain errors", the METAR-style line, decoded fields, ATIS Relay's warnings, refresh error, stale warning, other ATIS Relay messages, and the transcript with Play AWOS Recording (same button and state as the card; nothing plays until it's pressed).
 - **Footer** (never scrolls away): "⚠️ Unofficial. Not for operational use. Confirm on frequency." and "Data: ATIS Relay · Station: last report HHMMZ" with the age pip, the status unless it is "ready", and "Marked official by ATIS Relay" only if the reply says so.
 - **Layouts:**
@@ -237,7 +237,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's
 - The modal header shows the identifier, the station name from AWC when available, and repeats the text box and Go button so another airport can be checked without closing.
 - **Identifier handling (`normalizeIcao`):** trimmed, upper-cased, non-alphanumerics removed. A three-letter alphabetic ID gets a `K` prefix (TOL → KTOL). Anything else is sent as typed (CYYZ, EGLL, 1G0).
 - **Content:** METAR (category badge, raw text, decoded fields including density altitude — the same `metarDetailHtml` block the briefing view uses, with the observation time and age), then the TAF colored by category with its issue time. Missing data shows "No METAR found for XXXX." / "No TAF issued for XXXX."; an unreachable AWC shows "Could not reach Aviation Weather Center. Try again in a moment."
-- **Fetching:** only when Go is pressed, through the existing `/awc/metar/` and `/awc/taf/` proxies (`wxFetch`). Nothing is polled; the 16-airport refresh cycle is unaffected. A newer lookup supersedes a slower earlier one.
+- **Fetching:** only when Go is pressed, through the existing `/awc/metar/` and `/awc/taf/` proxies (`wxFetch`). Nothing is polled; the 16-airport refresh cycle is unaffected. A newer lookup supersedes a slower earlier one, and so does closing the box or opening it empty (v2.2). AWC's "204 No Content" (an unknown ID) is read as "no data", so "No METAR found" shows at once (v2.2).
 - Closes with ×, Escape, or a click on the backdrop; closing clears both boxes so the `LocID` placeholder shows again. Pull-to-refresh is blocked inside it.
 - Text size: raw METAR/TAF `clamp(14px, 1.1vw, 22px)`, decoded fields `clamp(13px, 1vw, 19px)`.
 
@@ -250,7 +250,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's
 
 | Item | Interval |
 |---|---|
-| METAR, TAF, PIREP, SIGMET, G-AIRMET | 2 min, plus one retry 8 s after an empty METAR or TAF response |
+| METAR, TAF, PIREP, SIGMET, G-AIRMET | 2 min, plus one retry 8 s after an empty or failed METAR or TAF response. AWC's "204 No Content" is an empty list (v2.2: no PIREPs clears the old ones, with no fallback requests). An empty TAF reply keeps the last TAFs (v2.2). A cycle given up on after 60 s can't change anything when it finishes late (v2.2) |
 | Radar, prog, and SPC images | 5 min, with a cache-buster |
 | TFR check | 5 min |
 | Version check | 5 min |
@@ -267,7 +267,7 @@ The header theme is based only on the KTOL METAR body, before `RMK`. Once KTOL's
 
 - **Pull-to-refresh** (touch): pulling 75 px or more reloads the page. Short pulls, `touchcancel`, and drags inside modals, maps, iframes, or scrolled areas reset without reloading.
 - **Refresh button:** triggers a data refresh. Its icon spins while the refresh runs and for at least 1 second (`REFRESH_SPIN_MIN_MS`, v1.69), so a press is always visible even when the data comes back from cache in milliseconds.
-- **Catching up (v1.51):** a full refresh (the same as the Refresh button) runs when the computer wakes from sleep (the page notices a gap of more than 90 s between its 15-s ticks), when a page is restored from the back/forward cache, when the network comes back, and when the stale check finds our copy out of date. Showing the tab or focusing the window refreshes only what is out of date (weather older than 60 s; winds aloft older than an hour or past its valid time). Resume refreshes are at most one per 30 s. A fetch cycle that has run for over 60 s (e.g. a request stalled during sleep) is abandoned and a new one starts; every AWC request's timeout stays armed until its body is read.
+- **Catching up (v1.51):** a full refresh (the same as the Refresh button) runs when the computer wakes from sleep (the page notices a gap of more than 90 s between its 15-s ticks), when a page is restored from the back/forward cache, when the network comes back, and when the stale check finds our copy out of date. Showing the tab or focusing the window refreshes only what is out of date (weather older than 60 s; winds aloft older than an hour or past its valid time). Resume refreshes are at most one per 30 s. A fetch cycle that has run for over 60 s (e.g. a request stalled during sleep) is abandoned and a new one starts (since v2.2 the abandoned cycle's late replies, outage banner, status line and retry are ignored); every AWC request's timeout stays armed until its body is read.
 - **Load order (v1.45):** the five AWC requests start together and each product is shown as soon as it arrives (`renderSoon` coalesces renders), so airport cards appear when the METARs land instead of waiting for the slowest product; the status line and outage logic run once all five settle. Charts (radar, prog, SPC images) and Special Use Airspace start at page load, not after the weather data.
 
 ## 12. Display rules

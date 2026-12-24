@@ -95,6 +95,8 @@ const exportLine = `
     _ratisInflight = {}; _ratisTried = {};   // the page's own load-time fetch never resolves in the harness
   },
   getAtis: icao => atisData[icao],
+  getLookupSeq: () => _lookupSeq,
+  setAwosPlay: v => { _awosPlay = v; },
   getRatis: () => ({ ratisLatest, ratisGood, ratisSeen, ratisErr }),
   RELAY_ATIS_AIRPORTS,
   setAtis: (icao, data, err, t) => { if (data) atisData[icao] = { data, t: t || Date.now() }; else delete atisData[icao]; if (err) atisErr[icao] = err; else delete atisErr[icao]; },

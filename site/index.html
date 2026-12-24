@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v2.1</title>
+  <title>Aviation Situation Dashboard v2.2</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -582,7 +582,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v2.1&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v2.2&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1051,6 +1051,17 @@
       return fetch(url, { ...opts, signal: ctrl.signal }).finally(() => clearTimeout(t));
     }
 
+    // fetch + JSON body under one timeout (v2.2): fetchT's timer ended with the headers, so a reply that
+    // stalled midway left the 1G0, KTOL or D-ATIS panel waiting for good. Resolves { r, j } (j null if unreadable).
+    async function fetchJsonT(url, ms = 12000) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), ms);
+      try {
+        const r = await fetch(url, { signal: ctrl.signal });
+        let j = null; try { j = await r.json(); } catch (e) { if (ctrl.signal.aborted) throw e; }
+        return { r, j };
+      } finally { clearTimeout(t); }
+    }
     async function wxFetch(url) {
       // 1. Try Netlify reverse proxy (same-origin, fast)
       for (const [key, proxyPath] of Object.entries(AWC_PROXY_MAP)) {
@@ -1062,7 +1073,9 @@
             // The timer stays armed until the body is read, so a stalled response can't hang the cycle
             try {
               const r = await fetch(proxyPath + qs, { signal: ctrl.signal });
-              if (r.ok) { const txt = await r.text(); return JSON.parse(txt); }
+              // AWC answers 204 No Content when it has nothing to send (no PIREPs, unknown ID): an empty list (v2.2)
+              if (r.status === 204) return [];
+              if (r.ok) { const txt = await r.text(); return txt.trim() ? JSON.parse(txt) : []; }
             } finally { clearTimeout(t); }
           } catch {}
           break;
@@ -1074,7 +1087,8 @@
         const t = setTimeout(() => ctrl.abort(), 800);
         try {
           const r = await fetch(url, { signal: ctrl.signal, mode: "cors" });
-          if (r.ok) { const txt = await r.text(); return JSON.parse(txt); }
+          if (r.status === 204) return [];
+          if (r.ok) { const txt = await r.text(); return txt.trim() ? JSON.parse(txt) : []; }
         } finally { clearTimeout(t); }
       } catch {}
       // 3. Fallback to third-party proxies
@@ -1172,7 +1186,8 @@
     function timeAgo(val) {
       const d = parseTs(val); if (!d || isNaN(d)) return "";
       const mins = Math.floor((Date.now() - d.getTime()) / 60000);
-      if (mins < 0 || mins > 2880) return "";
+      if (mins < 0) return "";
+      if (mins > 2880) return `<span style='color:var(--ifr)'>${Math.floor(mins / 1440)} days ago</span>`;   // v2.2 (was blank)
       if (mins < 1) return "<span style='color:var(--vfr)'>just now</span>";
       if (mins <= 60) return `<span style='color:var(--vfr)'>${mins}m ago</span>`;
       if (mins <= 74) return `<span style='color:var(--caution-border)'>${mins}m ago</span>`;
@@ -1188,7 +1203,9 @@
     }
     function oldWrap(old, inner) { return old ? `<div class="rpt-old">${inner}</div>` : inner; }
     function oldNoteHtml() { return `<p class="old-note">${OLD_REPORT_NOTE}</p>`; }
+    const FLT_CATS = new Set(["VFR", "MVFR", "IFR", "LIFR"]);
     function catBadgeHtml(cat, old, style = "") {
+      if (!FLT_CATS.has(cat)) cat = null;   // only the four categories reach the class name and text (v2.2)
       return cat ? `<span class="cat-badge cat-${cat}${old ? " cat-old" : ""}"${style ? ` style="${style}"` : ""}>${cat}</span>` : "";
     }
     function fmtTemp(c) { return c == null ? "—" : `${c}°C (${Math.round(c*9/5+32)}°F)`; }
@@ -1356,8 +1373,20 @@
       const t = parseTs(rec && rec.timestamp);
       return t && !isNaN(t) ? t : null;
     }
+    // A D-ATIS reply must be an object whose records (if any) are objects with text (v2.2): anything else is
+    // treated as an unreadable reply, so it can't replace a good report or break the cards' render
+    function atisReplyOk(j) {
+      if (!j || typeof j !== "object" || Array.isArray(j)) return false;
+      for (const k of ["atis", "arrival", "departure"]) {
+        const rec = j[k];
+        if (rec == null) continue;
+        if (typeof rec !== "object" || Array.isArray(rec)) return false;
+        if (rec.dataBody != null && typeof rec.dataBody !== "string") return false;
+      }
+      return true;
+    }
     function atisRecordHtml(label, rec) {
-      if (!rec || !(rec.dataBody || "").trim()) {
+      if (!rec || typeof rec.dataBody !== "string" || !rec.dataBody.trim()) {
         return `<div><div class="atis-head"><span>${esc(label)}</span></div><p class="atis-msg">No ${esc(label.toLowerCase())} ATIS available.</p></div>`;
       }
       const letter = rec.letter || rec.atisCode || "";
@@ -1418,9 +1447,9 @@
       clearTimeout(_atisUnlockTimer[icao]);
       _atisUnlockTimer[icao] = setTimeout(renderAirportsOnly, ATIS_MANUAL_MS + 500);
       try {
-        const r = await fetchT(`/.netlify/functions/atis?icao=${encodeURIComponent(icao)}&b=${atisBucket()}`, 12000);
-        let j = null; try { j = await r.json(); } catch {}
-        if (r.ok && j && !j.error) { atisData[icao] = { data: j, t: Date.now() }; delete atisErr[icao]; }
+        const { r, j } = await fetchJsonT(`/.netlify/functions/atis?icao=${encodeURIComponent(icao)}&b=${atisBucket()}`, 12000);
+        if (r.ok && j && !j.error && !atisReplyOk(j)) atisErr[icao] = atisErrText("upstream_bad_json");   // keeps the last good report (v2.2)
+        else if (r.ok && j && !j.error) { atisData[icao] = { data: j, t: Date.now() }; delete atisErr[icao]; }
         else atisErr[icao] = atisErrText(j && j.error, r.status);
       } catch { atisErr[icao] = "network error"; }
       finally { _atisInflight[icao] = false; renderAirportsOnly(); }
@@ -1732,8 +1761,7 @@
       _awosTried = Date.now();
       _awosInflight = true;
       try {
-        const r = await fetchT(`/.netlify/functions/awos?b=${awosBucket()}`, 12000);
-        let j = null; try { j = await r.json(); } catch {}
+        const { r, j } = await fetchJsonT(`/.netlify/functions/awos?b=${awosBucket()}`, 12000);
         if (r.ok && j && !j.error) {
           awosLatest = { data: j, t: Date.now() }; awosErr = null;
           if (typeof j.transcript === "string" && j.transcript.trim()) awosGood = { data: j, t: Date.now(), m: parseAwos(j.transcript, awosReportMs(j)) };
@@ -1770,7 +1798,9 @@
       else _awosPlay.state = "loading";
       awosPlayRender();
       const p = a.play();
-      if (p && p.catch) p.catch(() => { _awosPlay.state = "error"; awosPlayRender(); });
+      // A play() cancelled by a pause or by switching recordings rejects with AbortError: not a failure (v2.2).
+      // Real failures still come through the audio element's "error" event.
+      if (p && p.catch) p.catch(e => { if ((e && e.name === "AbortError") || _awosPlay.id !== id) return; _awosPlay.state = "error"; awosPlayRender(); });
     }
     // The Play button is on the 1G0 card and in the 1G0 Weather Station view (v1.64); both show the same state
     function awosPlayRender() { renderAirportsOnly(); renderStationModal(); }
@@ -1809,8 +1839,7 @@
       _ratisTried[icao] = Date.now();
       _ratisInflight[icao] = true;
       try {
-        const r = await fetchT(`/.netlify/functions/awos?icao=${encodeURIComponent(icao)}&b=${ratisBucket()}`, 12000);
-        let j = null; try { j = await r.json(); } catch {}
+        const { r, j } = await fetchJsonT(`/.netlify/functions/awos?icao=${encodeURIComponent(icao)}&b=${ratisBucket()}`, 12000);
         if (r.ok && j && !j.error) {
           const now = Date.now();
           ratisLatest[icao] = { data: j, t: now }; delete ratisErr[icao];
@@ -1980,7 +2009,7 @@
       for (const apt of AIRPORTS.filter(a => a.group === activeAptGroup)) {
         if (apt.awos) { cardsHtml += renderAwosCard(apt); continue; }
         const m = getMetar(metars, apt.icao);
-        if (!m && !outage) continue;
+        if (!m && !outage && !metars.length) continue;   // still loading; once METARs are in, every airport keeps its card (v2.2)
         cardsHtml += renderAirportCard(apt, m, getTaf(tafs, apt.icao));
       }
       setHTMLPreservingDetails(document.getElementById("airportCards"), cardsHtml);
@@ -2302,7 +2331,7 @@
           if (a.fzlbase || a.fzltop) textParts.push(`Freezing level: ${esc(a.fzlbase || "SFC")}–FL${esc(a.fzltop || "???")}`);
           html += `<div style="background:color-mix(in srgb, var(--border) 30%, transparent);border-radius:6px;padding:8px;margin-bottom:6px;font-size:12px">
             <span class="badge badge-muted">${esc(a.product || "AIRMET")}</span>
-            <span style="color:var(--text-muted);margin-left:6px">${esc(a.hazard || "")} ${lvl ? "· " + lvl : ""}</span>
+            <span style="color:var(--text-muted);margin-left:6px">${esc(a.hazard || "")} ${lvl ? "· " + esc(lvl) : ""}</span>
             <div style="margin-top:4px;font-family:var(--mono);font-size:11px;color:var(--text-muted);line-height:1.6;white-space:pre-wrap">${textParts.join("\n")}</div>
           </div>`;
         }
@@ -2422,8 +2451,18 @@
       _fetchInFlight = p;
       return p;
     }
+    // An airport missing from a METAR reply keeps its last report for up to a day (v2.2; AGENTS rule 4:
+    // never hide an airport). Its age, the 75-minute stale warning, and the 3-hour gray-out still apply.
+    const METAR_KEEP_MS = 86400000;
+    function mergeMetars(prev, next, now = Date.now()) {
+      const have = new Set(next.map(m => m && m.icaoId));
+      const kept = (Array.isArray(prev) ? prev : []).filter(m => m && !have.has(m.icaoId) && m.obsTime && now - m.obsTime * 1000 <= METAR_KEEP_MS);
+      return kept.length ? next.concat(kept) : next;
+    }
+    let _cycleSeq = 0;   // only the newest fetch cycle may change what is shown (v2.2)
     async function _fetchDataInner() {
       if (document.hidden && weatherData.lastFetch) return; // resume on visibilitychange
+      const my = ++_cycleSeq, live = () => my === _cycleSeq;
       refreshSpin(true);
       try {
         // Each product is shown as soon as it arrives (v1.45), so a slow PIREP or TAF request no
@@ -2431,19 +2470,21 @@
         // fetch fails; the outage/status logic below runs once all five have settled.
         fetchAwos();   // 1G0 AWOS card (own relay; not part of the AWC outage/status logic)
         for (const icao of RELAY_ATIS_AIRPORTS) fetchRelayAtis(icao);   // KTOL ATIS panel (v2.0), 10-minute bucket
-        const take = (url, apply) => wxFetch(url).then(v => { const l = asList(v); if (l) { apply(l); renderSoon(); } return l; });
+        // A cycle that was given up on (fetchData, 60 s) can still finish later: it must not overwrite newer data
+        const take = (url, apply) => wxFetch(url).then(v => { const l = asList(v); if (l && live()) { apply(l); renderSoon(); } return l; });
         const [metarRes, tafRes] = await Promise.allSettled([
           take(`${AWC}/metar?ids=${IDS}&format=json`, l => {
             if (!l.length) return;
-            weatherData.metars = l; weatherData.metarOutage = false; weatherData.lastFetch = Date.now();
+            weatherData.metars = mergeMetars(weatherData.metars, l); weatherData.metarOutage = false; weatherData.lastFetch = Date.now();
             document.getElementById("outageBanner").style.display = "none";
             setTimeout(checkStaleMETARs, 0);   // clear a stale banner now, not after the slowest product
           }),
-          take(`${AWC}/taf?ids=${IDS}&format=json`, l => { weatherData.tafs = l; }),
+          take(`${AWC}/taf?ids=${IDS}&format=json`, l => { if (l.length) weatherData.tafs = l; }),   // an empty reply keeps the last TAFs (v2.2)
           take(`${AWC}/pirep?format=json&bbox=38,-87,43,-80&hours=3`, l => { weatherData.pireps = l; }),
           take(`${AWC}/airsigmet?format=json`, l => { weatherData.sigmets = l; }),
           take(`${AWC}/gairmet?format=json`, l => { weatherData.gairmets = l; }),
         ]);
+        if (!live()) return;   // a newer cycle owns the outage banner, status line, retry and spinner
         const val = r => (r.status === "fulfilled" ? r.value : null);
         const newMetars = val(metarRes);
         // Outage = fetch failed, returned non-JSON/non-array, or 0 METARs for every airport
@@ -2451,7 +2492,7 @@
         const tafs = val(tafRes);
         weatherData.metarOutage = metarOutage;
         // AWC is sometimes slow for a single request — retry once after 8 s before waiting out the 2-min cycle
-        const needRetry = metarOutage || (!tafs && !(weatherData.tafs || []).length);
+        const needRetry = metarOutage || !tafs || !tafs.length;   // judged on this reply, not on TAFs kept from before (v2.2)
         if (needRetry && !weatherData._outageRetried) { weatherData._outageRetried = true; setTimeout(fetchData, 8000); }
         else if (!needRetry) weatherData._outageRetried = false;
 
@@ -2624,7 +2665,8 @@
               if (kParts.length === 2) {
                 const series = kParts[0];
                 const num = kParts[1].split("-")[0];
-                detailUrl = `https://tfr.faa.gov/tfr3/#detail/${series}/${num}`;
+                // Only digits and letters from the FAA key go into the link (v2.2)
+                if (/^\w+$/.test(series) && /^\w+$/.test(num)) detailUrl = `https://tfr.faa.gov/tfr3/#detail/${series}/${num}`;
               }
             }
             nearby.push({ title, detailUrl, feature: f });
@@ -2683,10 +2725,10 @@
       const banner = document.getElementById("staleBanner");
       const issues = [];
       if (staleMetars.length > 0)
-        issues.push(`METAR${staleMetars.length > 1 ? "s" : ""} ≥ 75 min old: ${staleMetars.map(m => m.icaoId).join(", ")}`);
+        issues.push(`METAR${staleMetars.length > 1 ? "s" : ""} ≥ 75 min old: ${staleMetars.map(m => esc(m.icaoId)).join(", ")}`);
       if (awosIsStale(now)) issues.push(`1G0 AWOS ≥ ${AWOS_STALE_MIN} min old`);
       if (staleTafs.length > 0)
-        issues.push(`TAF${staleTafs.length > 1 ? "s" : ""} stale/expired: ${staleTafs.map(t => t.icaoId).join(", ")}`);
+        issues.push(`TAF${staleTafs.length > 1 ? "s" : ""} stale/expired: ${staleTafs.map(t => esc(t.icaoId)).join(", ")}`);
 
       // Stale winds aloft: model hour is more than 2 h old (refreshed hourly)
       const wa = weatherData.windsAloft;
@@ -2729,8 +2771,8 @@
       for (const apt of filtered) {
         if (apt.awos) { cardsHtml += renderAwosCard(apt); continue; }
         const m = getMetar(Array.isArray(metars) ? metars : [], apt.icao);
-        // During API outage show all airports; otherwise hide those without a METAR
-        if (!m && !outage) continue;
+        // Every airport keeps its card (AGENTS rule 4); skipped only while the first METARs are still loading (v2.2)
+        if (!m && !outage && !(Array.isArray(metars) && metars.length)) continue;
         const t = getTaf(Array.isArray(tafs) ? tafs : [], apt.icao);
         cardsHtml += renderAirportCard(apt, m, t);
         metarCards++;
@@ -3016,7 +3058,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v2.1";
+    const CURRENT_VERSION = "v2.2";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -3042,7 +3084,7 @@
       const cat = m.fltCat || getCat(vis, ceil);
       const da = fmtDA(m.temp, m.altim, m.elev);
       return `
-          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><span class="cat-badge cat-${cat}" style="font-size:14px;padding:3px 10px">${cat}</span>${extraBadges}</div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">${catBadgeHtml(cat, false, "font-size:14px;padding:3px 10px")}${extraBadges}</div>
           <div class="raw-metar">${esc(m.rawOb || '—')}</div>
           <div class="decoded">
             <div class="decoded-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2m15.73-8.27A2.5 2.5 0 1 1 19.5 12H2"/></svg>${esc(fmtWind(m))}</div>
@@ -3242,10 +3284,11 @@
     function stationWindHtml() {
       const g = awosShown(), m = g ? g.m : null, w = stationWind(m);
       const rwys = RUNWAYS[AWOS_ICAO], geo = runwayGeo[AWOS_ICAO];
-      let h = stationReadoutHtml(m);
+      const old = !!(g && g.ms) && isOldReport(g.ms);   // 3 h: grayed as on the card (owner, v2.2)
+      let h = oldWrap(old, stationReadoutHtml(m));
       if (g && awosIsStale()) h += `<div class="stn-sub warn">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</div>`;
       if (g && !m) h += `<div class="stn-sub">Not every field could be read from this transcript, so no wind is shown on the dial.</div>`;
-      h += `<div class="stn-dialbox">${stationDialSvg(m, rwys, geo)}</div>`;
+      h += `<div class="stn-dialbox${old ? " rpt-old" : ""}">${stationDialSvg(m, rwys, geo)}</div>`;
       let cap = (Array.isArray(geo) && geo.length) ? "FAA runway footprints · magnetic north up" : (rwys && rwys.length) ? "Runway headings (FAA footprints unavailable) · magnetic north up" : "Magnetic north up";
       return h + `<div class="stn-cap">${esc(cap)}</div>`;
     }
@@ -3260,17 +3303,19 @@
         if (alerts) h += `<div class="stn-top">${alerts}</div>`;
       } else {
         const tx = awosSplitTranscript(d.transcript);
-        const top = `${m && m.fltCat ? `<span class="cat-badge cat-${m.fltCat}">${m.fltCat}</span>` : ""}${alerts}${m ? `<span class="awos-label">${esc(AWOS_LABEL)}</span>` : ""}`;
+        const old = !!g.ms && isOldReport(g.ms);   // 3 h: grayed as on the card (owner, v2.2)
+        const top = `${m && m.fltCat ? catBadgeHtml(m.fltCat, old) : ""}${alerts}${m ? `<span class="awos-label">${esc(AWOS_LABEL)}</span>` : ""}`;
         if (top) h += `<div class="stn-top">${top}</div>`;
-        if (m) h += `<div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
+        if (old) h += oldNoteHtml();
+        if (m) h += oldWrap(old, `<div class="raw-metar">${esc(m.rawOb)}</div>` + decodedGridHtml({
           wind: m.windMissing ? "Wind missing" : awosWindText(m), vis: m.visText + (m.wxString ? ` · ${m.wxString}` : ""),
           sky: m.skyMissing ? "Sky condition missing" : skyDesc(m.clouds || []), alt: awosAltText(m),
-          temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da: fmtDA(m.temp, m.altim, m.elev) });
+          temp: m.temp != null ? `T ${fmtTemp(m.temp)}` : "Temperature missing", dewp: m.dewp != null ? `DP ${fmtTemp(m.dewp)}` : "Dew point missing", da: fmtDA(m.temp, m.altim, m.elev) }));
         if (tx.warnings.length) h += `<p class="atis-warn stn-msg">${esc(tx.warnings.join(" "))}</p>`;
         if (awosErr) h += `<p class="atis-warn stn-msg">Couldn't refresh 1G0 AWOS (${esc(awosErr)}). Showing the report received ${esc(fmtZulu(g.t))}.</p>`;
         if (awosIsStale()) h += `<p class="atis-warn stn-msg">This AWOS report is more than ${AWOS_STALE_MIN} minutes old and may be out of date.</p>`;
         const canPlay = d.has_audio && d.transcript_id != null && latest && latest.transcript_id === d.transcript_id;
-        h += `<div class="raw-metar awos-frame">${canPlay ? `<div class="awos-play">${awosPlayHtml(d.transcript_id)}</div>` : ""}<div class="awos-text">${esc(tx.body)}</div></div>`;
+        h += `<div class="raw-metar awos-frame">${canPlay ? `<div class="awos-play">${awosPlayHtml(d.transcript_id)}</div>` : ""}<div class="awos-text${old ? " rpt-old" : ""}">${esc(tx.body)}</div></div>`;
         if (!m) h += `<p class="stn-msg">Not every field could be read from this transcript, so it is shown as received only.</p>`;
       }
       for (const msg of relayMsgs(d, latest)) h += `<p class="atis-warn stn-msg">${esc(msg)}</p>`;
@@ -3333,6 +3378,7 @@
     }
     function closeLookupModal() {
       document.getElementById('lookupModal').style.display = 'none';
+      _lookupSeq++;   // a lookup still loading must not fill the next, empty prompt (v2.2)
       if (!briefOpen() && !stationOpen()) document.body.style.overflow = '';
       // Clear both boxes so the LocID placeholder shows again
       document.getElementById('lookupInput').value = '';
@@ -3343,6 +3389,7 @@
       const body = document.getElementById('lookupBody');
       const title = document.getElementById('lookupTitle');
       const sub = document.getElementById('lookupSub');
+      const seq = ++_lookupSeq;   // any earlier lookup still loading is ignored (v2.2)
       openLookupModal(!id);
       if (!id) {
         title.textContent = 'Airport lookup';
@@ -3355,7 +3402,6 @@
       title.textContent = id;
       sub.textContent = '';
       body.innerHTML = `<p class="lookup-msg">Fetching ${esc(id)}…</p>`;
-      const seq = ++_lookupSeq;
       const [metars, tafs] = await Promise.all([
         wxFetch(`${AWC}/metar?ids=${encodeURIComponent(id)}&format=json`),
         wxFetch(`${AWC}/taf?ids=${encodeURIComponent(id)}&format=json`),
@@ -3568,17 +3614,18 @@
 
       // Details row
       const rows = [];
-      if (props.LEGAL)       rows.push(['Type', typeLbl]);
-      if (currentTFRNotamId) rows.push(['NOTAM', `<a href="javascript:void(0)" onclick="switchTFRTab('text')" style="color:var(--primary);text-decoration:underline;cursor:pointer">${currentTFRNotamId} — tap to view full text</a>`]);
-      if (props.STATE)       rows.push(['State', props.STATE]);
-      if (props.CNS_LOCATION_ID) rows.push(['ARTCC', props.CNS_LOCATION_ID]);
+      // FAA text is escaped before it goes into the modal (v2.2)
+      if (props.LEGAL)       rows.push(['Type', esc(typeLbl)]);
+      if (currentTFRNotamId) rows.push(['NOTAM', `<a href="javascript:void(0)" onclick="switchTFRTab('text')" style="color:var(--primary);text-decoration:underline;cursor:pointer">${esc(currentTFRNotamId)} — tap to view full text</a>`]);
+      if (props.STATE)       rows.push(['State', esc(props.STATE)]);
+      if (props.CNS_LOCATION_ID) rows.push(['ARTCC', esc(props.CNS_LOCATION_ID)]);
 
       document.getElementById('tfrModalBody').innerHTML = rows
         .map(([k,v]) => `<div style="display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)"><span style="min-width:70px;font-weight:600;color:var(--text-muted);font-size:12px">${k}</span><span style="font-size:13px">${v}</span></div>`)
         .join('');
 
       document.getElementById('tfrModalFooter').innerHTML =
-        `<a href="${t.detailUrl}" target="_blank" rel="noopener noreferrer" style="color:var(--primary)">View full TFR on FAA.gov →</a>`;
+        `<a href="${esc(t.detailUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary)">View full TFR on FAA.gov →</a>`;
     }
 
     function closeTFRModal() {
@@ -3893,7 +3940,8 @@
       let grad = BASE[season];
 
       if (m) {
-        const rawWx = (m.rawOb || '').replace(/TSNO|FZRANO/g, '');
+        // Remarks are never weather (AGENTS rule 3): only the body, before RMK ("LTG DSNT" contains "SN"; v2.2)
+        const rawWx = (m.rawOb || '').toUpperCase().split(' RMK ')[0];
         const cat   = m.fltCat || '';
         const aqa   = (weatherData.alerts?.['KTOL'] || []).some(a => a.event === 'Air Quality Alert');
 
@@ -3932,24 +3980,13 @@
         window.stopPrecip();
       }
 
-      // Lightning animation — parsed from METAR REMARKS (after RMK)
-      // Proximity and intensity vary bolt size and flash rate
-      const rmk = m ? (m.rawOb || '').toUpperCase().split(' RMK ')[1] || '' : '';
+      // Lightning animation — from TS or CB in the METAR body only. Remarks are never weather (owner, v2.2:
+      // "LTG DSNT" and other lightning remarks no longer start bolts; AGENTS rule 3).
       const ltgConfigs = {
         ts:   { size: 0.92, interval: 300  }, // TS/CB at station — huge, very frequent
-        frq:  { size: 0.78, interval: 550  }, // LTG FRQ — large, frequent
-        cont: { size: 0.78, interval: 420  }, // LTG CONT — large, near-continuous
-        vc:   { size: 0.62, interval: 1200 }, // LTG VC — medium, moderate
-        ocnl: { size: 0.50, interval: 2200 }, // LTG OCNL — medium-small, occasional
-        dsnt: { size: 0.38, interval: 3000 }, // LTG DSNT — small but visible, infrequent
       };
       let ltgType = null;
-      if (rxBody.includes('TS') || rxBody.includes('CB'))              ltgType = 'ts';
-      else if (rmk.includes('LTG FRQ')  || rmk.includes('FRQ LTG'))    ltgType = 'frq';
-      else if (rmk.includes('LTG CONT') || rmk.includes('CONT LTG'))    ltgType = 'cont';
-      else if (rmk.includes('LTG VC')   || rmk.includes('VC LTG'))      ltgType = 'vc';
-      else if (rmk.includes('LTG OCNL') || rmk.includes('OCNL LTG'))    ltgType = 'ocnl';
-      else if (rmk.includes('LTG'))                                      ltgType = 'dsnt';
+      if (rxBody.includes('TS') || rxBody.includes('CB')) ltgType = 'ts';
 
       if (ltgType) window.startLightning(ltgConfigs[ltgType]);
       else         window.stopLightning();

@@ -97,8 +97,8 @@ test('KTOL card: the ATIS panel sits between the TAF and the runway winds; other
 test('first seen: set when a new transcript id arrives, kept while the same one repeats', async () => {
   x.setRatisState({});
   let n = 0; const replies = [reply(), reply(), reply({ transcript_id: 70002, transcript_letter: 'R' })];
-  const saved = ctx.fetchT;
-  ctx.fetchT = async url => { assert.match(url, /^\/\.netlify\/functions\/awos\?icao=KTOL&b=\d+$/); const body = replies[n++]; return { ok: true, status: 200, json: async () => body }; };
+  const saved = ctx.fetchJsonT;
+  ctx.fetchJsonT = async url => { assert.match(url, /^\/\.netlify\/functions\/awos\?icao=KTOL&b=\d+$/); const body = replies[n++]; return { r: { ok: true, status: 200 }, j: body }; };
   const realNow = Date.now; let clock = Date.parse('2026-12-23T19:00:00Z');
   ctx.Date.now = () => clock;
   try {
@@ -109,5 +109,5 @@ test('first seen: set when a new transcript id arrives, kept while the same one 
     clock += 10 * MIN; await ctx.fetchRelayAtis('KTOL');
     assert.equal(x.getRatis().ratisGood.KTOL.first, clock, 'a new transcript id restarts it');
     assert.equal(x.getRatis().ratisGood.KTOL.data.transcript_letter, 'R');
-  } finally { ctx.Date.now = realNow; ctx.fetchT = saved; x.setRatisState({}); }
+  } finally { ctx.Date.now = realNow; ctx.fetchJsonT = saved; x.setRatisState({}); }
 });
