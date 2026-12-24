@@ -140,3 +140,19 @@ test('Refresh lockout on the server: a new bucket inside 5 min reuses the warm c
     assert.ok(s <= 300 && s > 0, String(s));
   } finally { global.fetch = saved; delete process.env.ATIS_RELAY_KEY; }
 });
+
+// v2.1: one key, one limit. A 429 for any airport pauses every airport on this instance, and the wait is kept.
+test('v2.1 429 on one airport pauses the others (no upstream call) and keeps the remaining Retry-After', async () => {
+  await call('KDTW', { status: 429, body: {}, headers: { 'retry-after': '240' } });
+  const saved = global.fetch; const f = fakeFetch(200, fixture); global.fetch = f; process.env.ATIS_RELAY_KEY = 'test-key';
+  try {
+    const other = await fn.handler({ queryStringParameters: { icao: 'KCLE' } });
+    assert.equal(other.statusCode, 503); assert.equal(f.calls.length, 0, 'KCLE not fetched during the pause');
+    assert.ok(Number(other.headers['Retry-After']) > 200 && Number(other.headers['Retry-After']) <= 240);
+    const same = await fn.handler({ queryStringParameters: { icao: 'KDTW' } });
+    assert.equal(same.statusCode, 503); assert.ok(same.headers['Retry-After'], 'repeat refusals still carry Retry-After');
+  } finally { global.fetch = saved; delete process.env.ATIS_RELAY_KEY; fn._internals.reset(); }
+  const hour = new Date(Date.now() + 3600e3).toUTCString();
+  const d = await call('KDTW', { status: 429, body: {}, headers: { 'retry-after': hour } });
+  assert.ok(Number(d.res.headers['Retry-After']) >= 3590, `date read as ${d.res.headers['Retry-After']} s`);
+});

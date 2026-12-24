@@ -158,7 +158,7 @@ check('awos: browser never calls atisrelay.com/api directly', !/atisrelay\.com\/
   check('awos card: label "Transcribed from AWOS — may contain errors"', src.includes('const AWOS_LABEL = "Transcribed from AWOS — may contain errors";') && card.includes('esc(AWOS_LABEL)'));
   check('awos card: ATIS Relay notice shown word for word', card.includes('esc(ATIS_NOTICE)') && src.includes('const ATIS_NOTICE = "Unofficial. Not for operational use. Confirm on frequency.";'));
   check('awos card: "Data: ATIS Relay" attribution links to atisrelay.com', /Data: <a href="https:\/\/atisrelay\.com"/.test(card));
-  check('awos card: shows call_status and unknown warnings', /Status: \$\{esc\(status\)\}/.test(card) && /AWOS_KNOWN_FIELDS\.has\(k\)/.test(card));
+  check('awos card: shows call_status and unknown warnings (from the report on show and the newest reply, v2.1)', /Status: \$\{esc\(status\)\}/.test(card) && /relayMsgs\(d, latest\)/.test(card) && /function relayMsgs\([\s\S]{0,400}AWOS_KNOWN_FIELDS\.has\(k\)/.test(src));
   check('awos card: no TAF', !/TAF|colorTaf/.test(card));
   check('awos card: ATIS Relay notice and attribution inside the transcript frame, under the transcript (v1.57)', /<div class="awos-text\$\{old \? " rpt-old" : ""\}">\$\{esc\(tx\.body\)\}<\/div>\$\{relay\}<\/div>`/.test(card) && /if \(!g\) html \+= relay;/.test(card));
   check('awos card: station line in the attribution line with an age pip (green ≤30, yellow 31–74, red 75+), "ready" hidden, other statuses shown (v1.58)', /const level = mins >= AWOS_STALE_MIN \? "red" : mins > 30 \? "yellow" : "green";/.test(src) && /status && status !== "ready" \? ` · Status: \$\{esc\(status\)\}`/.test(card) && /ATIS Relay<\/a>\$\{st \? ` · \$\{awosStationHtml\(st\)\}` : ""\}/.test(card));
@@ -249,6 +249,14 @@ check('no console.log left in script', !/console\.log\(/.test(src));
 check('no third-party proxy preconnects', !/preconnect[^>]*(codetabs|allorigins)/.test(html));
 check('altimeter shown in inches of mercury', /inHg\.toFixed\(2\)\}" Hg/.test(src));
 check('runway wind text spells out Headwind/Tailwind (no checkmarks)', !/✓|✔|&#10003;/.test(src.slice(src.indexOf('Runway wind components'), src.indexOf('Runway wind components') + 4000)));
+
+// ---- 14. ATIS Relay terms (v2.1) ---------------------------------------------------------------
+check('v2.1 relay warnings: 1G0 card, Briefing View, Weather Station and KTOL panel read messages from the report on show AND the newest reply', (src.match(/relayMsgs\(d, (latest|awosLatest && awosLatest\.data)\)/g) || []).length === 4 && !/if \(shown(Data)?\) \{\s*if \(shown(Data)?\.notice/.test(src));
+check('v2.1 D-ATIS: dropped 24 h after it arrived (summary and body read atisEntry)', /const ATIS_KEEP_MS = 86400000;/.test(src) && /function atisSummary\(icao\) \{\s*const e = atisEntry\(icao\)/.test(src) && /const entry = atisEntry\(icao\), err = atisErr\[icao\];/.test(src));
+check('v2.1 D-ATIS: an affirmative official flag is shown', /entry && entry\.data\.official === true \? " · Marked official by ATIS Relay"/.test(src));
+check('v2.1 functions: Retry-After read as seconds or an HTTP date, at least 60 s', [fnSrc, awosFn].every(f => /function retryAfterS\(/.test(f) && /Date\.parse\(v\)/.test(f) && /Math\.max\(60, s\)/.test(f)));
+check('v2.1 D-ATIS function: a 429 pauses every airport (one key, one limit)', /let limited = null;/.test(fnSrc) && /const wait = limitLeft\(\);\s*if \(wait\) return reply\(503/.test(fnSrc));
+check('v2.1 awos function: a recording 429 pauses everything and answers 503 with Retry-After', /if \(res\.status === 429\) \{ const ra = setLimited\(/.test(awosFn) && /if \(s\.retryAfter\) return json\(503/.test(awosFn));
 
 // ---- report -----------------------------------------------------------------------------
 for (const p of passes) console.log('  ok   ' + p);

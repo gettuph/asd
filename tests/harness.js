@@ -94,9 +94,10 @@ const exportLine = `
     ratisErr = err ? { [icao]: err } : {};
     _ratisInflight = {}; _ratisTried = {};   // the page's own load-time fetch never resolves in the harness
   },
+  getAtis: icao => atisData[icao],
   getRatis: () => ({ ratisLatest, ratisGood, ratisSeen, ratisErr }),
   RELAY_ATIS_AIRPORTS,
-  setAtis: (icao, data, err) => { if (data) atisData[icao] = { data, t: Date.now() }; else delete atisData[icao]; if (err) atisErr[icao] = err; else delete atisErr[icao]; },
+  setAtis: (icao, data, err, t) => { if (data) atisData[icao] = { data, t: t || Date.now() }; else delete atisData[icao]; if (err) atisErr[icao] = err; else delete atisErr[icao]; },
 };`;
 
 const context = vm.createContext(sandbox);

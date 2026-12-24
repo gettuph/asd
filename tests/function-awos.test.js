@@ -176,3 +176,28 @@ test('KTOL audio: ?icao=KTOL&audio=ID redirects to the signed file for the curre
   const wrong = await call({ icao: 'KTOL', audio: String(fixture.transcript_id) }, { routes: ktolRoutes() });
   assert.equal(wrong.res.statusCode, 404); assert.equal(wrong.json.error, 'audio_not_current', 'a 1G0 id is not a KTOL recording');
 });
+
+// ---- v2.1: ATIS Relay rate limits (AGENTS rule 13: wait at least Retry-After) --------------------------
+test('v2.1 recording 429: answers 503 with Retry-After and pauses later recordings and both airports', async () => {
+  const id = String(fixture.transcript_id);
+  const first = await call({ audio: id }, { routes: okRoutes({ [AUDIO]: { status: 429, body: {}, headers: { 'retry-after': '240' } } }) });
+  assert.equal(first.res.statusCode, 503); assert.equal(first.json.error, 'rate_limited');
+  assert.equal(first.res.headers['Retry-After'], '240');
+  const again = await call({ audio: id }, { reset: false });
+  assert.equal(again.res.statusCode, 503); assert.ok(!again.calls.some(c => c.url === AUDIO), 'no second signing call');
+  assert.ok(Number(again.res.headers['Retry-After']) <= 240 && Number(again.res.headers['Retry-After']) > 200);
+  const ktol = await call({ icao: 'KTOL', b: ktolBucket() }, { routes: ktolRoutes(), reset: false });
+  assert.equal(ktol.res.statusCode, 503); assert.equal(ktol.calls.length, 0, 'KTOL waits too');
+});
+
+test('v2.1 a report already held is still served during a pause; Retry-After as an HTTP date is honoured', async () => {
+  await call({ b: bucket() });                       // 1G0 in the warm memo
+  await call({ icao: 'KTOL', b: ktolBucket() }, { routes: okRoutes({ [AIRPORT]: { status: 429, body: {}, headers: { 'retry-after': '120' } } }), reset: false });
+  const g = await call({ b: bucket() }, { reset: false });
+  assert.equal(g.res.statusCode, 200); assert.equal(g.calls.length, 0);
+  const hour = new Date(Date.now() + 3600e3).toUTCString();
+  const d = await call({ b: bucket() }, { routes: okRoutes({ [AIRPORT]: { status: 429, body: {}, headers: { 'retry-after': hour } } }) });
+  assert.ok(Number(d.res.headers['Retry-After']) >= 3590, `date read as ${d.res.headers['Retry-After']} s`);
+  const rs = fn._internals.retryAfterS;
+  assert.equal(rs('5'), 60); assert.equal(rs(null), 60); assert.equal(rs('junk'), 60); assert.equal(rs('999999'), 86400);
+});

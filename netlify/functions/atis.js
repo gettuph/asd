@@ -15,10 +15,25 @@ const BUCKET_S = 300;                  // one upstream fetch per airport per 5-m
 const CACHE_S = 300;                   // ATIS Relay: refetch no more than once per 1–2 min per airport (we use 5)
 const BUCKET_CACHE_S = 2 * BUCKET_S;   // a bucket URL is cached past its window, so it is fetched only once
 const UPSTREAM = 'https://atisrelay.com/api/atis';
-const UA = 'ASD-BGSU/2.0 (+https://aert2800wx.netlify.app)';
+const UA = 'ASD-BGSU/2.1 (+https://aert2800wx.netlify.app)';
 const NS_KEY = /^xmlns(:|$)/;          // XML namespace noise in the SWIM records — dropped
 
-let memo = {};                         // per warm instance: icao -> { t, status, body, headers }
+let memo = {};                         // per warm instance: icao -> { t, ttl, status, body }
+let limited = null;                    // { until }: a 429 for any airport pauses every airport (one key, one limit; v2.1)
+
+// Retry-After is seconds or an HTTP date (RFC 9110). At least 60 s, at most a day (v2.1: a date was read as 60 s).
+function retryAfterS(h, now = Date.now()) {
+  const v = String(h == null ? '' : h).trim();
+  let s = /^\d+$/.test(v) ? parseInt(v, 10) : (v && !isNaN(Date.parse(v)) ? Math.ceil((Date.parse(v) - now) / 1000) : 60);
+  if (!Number.isFinite(s)) s = 60;
+  return Math.min(86400, Math.max(60, s));
+}
+function limitLeft() {
+  if (!limited) return 0;
+  const left = Math.ceil((limited.until - Date.now()) / 1000);
+  if (left <= 0) { limited = null; return 0; }
+  return left;
+}
 
 function cacheHeaders(seconds) {
   return {
@@ -77,6 +92,8 @@ exports.handler = async function handler(event) {
     const left = Math.max(1, Math.round(hit.ttl - (Date.now() - hit.t) / 1000));
     return reply(hit.status, hit.body, cacheHeaders(left));   // the CDN copy expires with this one
   }
+  const wait = limitLeft();
+  if (wait) return reply(503, { error: 'rate_limited', retry_after: wait }, { ...cacheHeaders(wait), 'Retry-After': String(wait) });
 
   let res;
   try {
@@ -89,10 +106,9 @@ exports.handler = async function handler(event) {
   }
 
   if (res.status === 429) {
-    const ra = Math.max(60, parseInt(res.headers.get('retry-after') || '60', 10) || 60);
-    const body = { error: 'rate_limited', retry_after: ra };
-    memo[icao] = { t: Date.now(), ttl: ra, status: 503, body };
-    return reply(503, body, { ...cacheHeaders(ra), 'Retry-After': String(ra) });
+    const ra = retryAfterS(res.headers.get('retry-after'));
+    limited = { until: Date.now() + ra * 1000 };
+    return reply(503, { error: 'rate_limited', retry_after: ra }, { ...cacheHeaders(ra), 'Retry-After': String(ra) });
   }
   if (res.status === 401 || res.status === 403) return reply(502, { error: 'upstream_auth' }, cacheHeaders(300));
   if (!res.ok) return reply(502, { error: 'upstream_error', status: res.status }, cacheHeaders(30));
@@ -106,4 +122,4 @@ exports.handler = async function handler(event) {
 };
 
 // for tests
-exports._internals = { ALLOWED, CACHE_S, BUCKET_S, UA, shapeResponse, cleanRecord, reset: () => { memo = {}; } };
+exports._internals = { ALLOWED, CACHE_S, BUCKET_S, UA, shapeResponse, cleanRecord, retryAfterS, reset: () => { memo = {}; limited = null; } };

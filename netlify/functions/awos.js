@@ -38,14 +38,33 @@ const AIRPORTS = {
 };
 const AUDIO_CDN_S = 120;               // the signed file lasts 5 min; a cached redirect is reused for 2 min
 const UPSTREAM = 'https://atisrelay.com/api/atis_relay_airport';
-const UA = 'ASD-BGSU/2.0 (+https://aert2800wx.netlify.app)';
+const UA = 'ASD-BGSU/2.1 (+https://aert2800wx.netlify.app)';
 const AIRPORT_KEEP = ['name', 'faa_loc_id', 'elevation', 'latitude', 'longitude', 'city', 'state_code'];
 const DROP = new Set(['audio', 'feedback_token']);   // key-protected link; feedback is not ours to send
 const NOTICE = 'Unofficial. Not for operational use. Confirm on frequency.';
 
 let memo = {};      // per warm instance: icao -> { t, ttl, status, body, audio }
 let audioMemo = {}; // icao -> { id, t, url } (current report only)
-let limited = null; // { t, ttl, body }: a 429 on either airport pauses both (one key, one limit)
+let limited = null; // { until, body }: a 429 on either airport, or on a recording, pauses all upstream calls (one key, one limit)
+
+// Retry-After is seconds or an HTTP date (RFC 9110). At least 60 s, at most a day (v2.1: a date was read as 60 s).
+function retryAfterS(h, now = Date.now()) {
+  const v = String(h == null ? '' : h).trim();
+  let s = /^\d+$/.test(v) ? parseInt(v, 10) : (v && !isNaN(Date.parse(v)) ? Math.ceil((Date.parse(v) - now) / 1000) : 60);
+  if (!Number.isFinite(s)) s = 60;
+  return Math.min(86400, Math.max(60, s));
+}
+function setLimited(h) {
+  const ra = retryAfterS(h);
+  limited = { until: Date.now() + ra * 1000, body: { error: 'rate_limited', retry_after: ra } };
+  return ra;
+}
+function limitLeft() {
+  if (!limited) return 0;
+  const left = Math.ceil((limited.until - Date.now()) / 1000);
+  if (left <= 0) { limited = null; return 0; }
+  return left;
+}
 
 const json = (status, body, headers) => ({ statusCode: status, headers, body: JSON.stringify(body) });
 function cacheHeaders(seconds) {
@@ -81,12 +100,11 @@ function shapeResponse(data, icao = ICAO) {
 // Latest report from ATIS Relay (or this instance's memo). Returns { status, body, ttl, audio }.
 async function latest(key, icao = ICAO) {
   const cfg = AIRPORTS[icao];
-  if (limited && Date.now() - limited.t < limited.ttl * 1000) {
-    const left = Math.max(1, Math.round(limited.ttl - (Date.now() - limited.t) / 1000));
-    return { status: 503, body: limited.body, ttl: left, retryAfter: left };
-  }
+  // A report this instance already holds is still served during a pause (no upstream call either way)
   const m = memo[icao];
   if (m && Date.now() - m.t < m.ttl * 1000) return { ...m, left: Math.max(1, Math.round(m.ttl - (Date.now() - m.t) / 1000)) };
+  const wait = limitLeft();
+  if (wait) return { status: 503, body: { ...limited.body, retry_after: wait }, ttl: wait, retryAfter: wait };
   let res;
   try {
     res = await fetch(`${UPSTREAM}?icao=${icao}`, {
@@ -95,8 +113,7 @@ async function latest(key, icao = ICAO) {
     });
   } catch { return { status: 502, body: { error: 'upstream_unreachable' }, ttl: 30 }; }
   if (res.status === 429) {
-    const ra = Math.max(60, parseInt(res.headers.get('retry-after') || '60', 10) || 60);
-    limited = { t: Date.now(), ttl: ra, body: { error: 'rate_limited', retry_after: ra } };
+    const ra = setLimited(res.headers.get('retry-after'));
     return { status: 503, body: limited.body, ttl: ra, retryAfter: ra };
   }
   if (res.status === 401 || res.status === 403) return { status: 502, body: { error: 'upstream_auth' }, ttl: 300 };
@@ -118,7 +135,7 @@ async function signedAudioUrl(link, key) {
   try {
     res = await fetch(link, { headers: { 'X-Api-Key': key, 'User-Agent': UA }, redirect: 'manual', signal: AbortSignal.timeout(8000) });
   } catch { return { error: 'upstream_unreachable' }; }
-  if (res.status === 429) return { error: 'rate_limited' };
+  if (res.status === 429) { const ra = setLimited(res.headers.get('retry-after')); return { error: 'rate_limited', retryAfter: ra }; }   // v2.1: pauses everything
   const loc = res.headers.get('location');
   if (res.status >= 300 && res.status < 400 && loc && /^https:\/\//.test(loc)) return { url: loc };
   if (res.status === 401 || res.status === 403) return { error: 'upstream_auth' };
@@ -143,9 +160,13 @@ exports.handler = async function handler(event) {
       return { statusCode: 302, headers: { Location: hit.url, 'Cache-Control': 'no-store', 'Netlify-CDN-Cache-Control': `public, durable, s-maxage=${Math.max(1, Math.round(AUDIO_CDN_S - (Date.now() - hit.t) / 1000))}` }, body: '' };
     }
     const cur = await latest(key, icao);
-    if (cur.status !== 200) return json(cur.status === 503 ? 503 : 502, cur.body, NO_STORE);
+    if (cur.retryAfter) return json(503, cur.body, { ...NO_STORE, 'Retry-After': String(cur.retryAfter) });
+    if (cur.status !== 200) return json(502, cur.body, NO_STORE);
     if (String(cur.body.transcript_id) !== id || !cur.audio) return json(404, { error: 'audio_not_current' }, NO_STORE);
+    const wait = limitLeft();   // the report may come from the memo while upstream calls are paused
+    if (wait) return json(503, { error: 'rate_limited', retry_after: wait }, { ...NO_STORE, 'Retry-After': String(wait) });
     const s = await signedAudioUrl(cur.audio, key);
+    if (s.retryAfter) return json(503, { error: 'rate_limited', retry_after: s.retryAfter }, { ...NO_STORE, 'Retry-After': String(s.retryAfter) });
     if (!s.url) return json(s.error === 'audio_expired' ? 404 : 502, { error: s.error }, NO_STORE);
     audioMemo[icao] = { id, t: Date.now(), url: s.url };   // only the current report is kept
     return { statusCode: 302, headers: { Location: s.url, 'Cache-Control': 'no-store', 'Netlify-CDN-Cache-Control': `public, durable, s-maxage=${AUDIO_CDN_S}` }, body: '' };
@@ -166,4 +187,4 @@ exports.handler = async function handler(event) {
 };
 
 // for tests
-exports._internals = { ICAO, BUCKET_S, CACHE_S, RATIS_BUCKET_S, AIRPORTS, AUDIO_CDN_S, UA, NOTICE, shapeResponse, reset: () => { memo = {}; audioMemo = {}; limited = null; } };
+exports._internals = { ICAO, BUCKET_S, CACHE_S, RATIS_BUCKET_S, AIRPORTS, AUDIO_CDN_S, UA, NOTICE, shapeResponse, retryAfterS, reset: () => { memo = {}; audioMemo = {}; limited = null; } };

@@ -6,7 +6,7 @@ Ideas and open items that are not yet built. Nothing here should be built until 
 
 Items the owner has said yes to that aren't built yet. Move an item here when it's approved; remove it when it ships.
 
-Nothing right now.
+- **v2.4: KTOL ATIS and KTOL METAR in the Briefing View (owner, 2026-12-24).** Build after v2.1–v2.3 (the code-review fixes). Today the Briefing View has four panes: 1G0 AWOS (which replaced the KTOL METAR in v1.59), KTOL TAF, the WPC 12-hour prog chart, and radar (SPEC §9). Add the KTOL METAR and the KTOL ATIS transcript (from the KTOL ATIS panel, SPEC §4b: letter, first-seen time, "Transcribed from the KTOL ATIS broadcast — may contain errors", ATIS Relay's notice word for word, attribution, status). Before building, propose the layout (which pane each goes in, what shrinks or moves, the Play ATIS Recording button or not) with a 1920×1080 mock-up. The view must still fit 1920×1080, 2560×1440 and 3840×2160 with nothing scrolling, and the browser tests' layout checks must pass. Version **v2.4**.
 
 ## Needs a decision
 

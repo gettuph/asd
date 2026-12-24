@@ -19,7 +19,7 @@
 <link rel="author" href="https://www.perplexity.ai/computer">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aviation Situation Dashboard v2.0</title>
+  <title>Aviation Situation Dashboard v2.1</title>
   <!-- Favicon & home screen icons -->
   <!-- ?v= forces browsers to fetch a changed tab icon; bump it whenever favicon.svg / icon-32.png / favicon.ico change -->
   <link rel="icon" href="favicon.ico?v=148" sizes="48x48">
@@ -582,7 +582,7 @@
         <img src="icon-72.png" srcset="icon-72.png 2x, icon-108.png 3x" width="36" height="36" alt="ASD" style="border-radius:7px;flex-shrink:0">
         <div>
           <h1>Aviation Situation Dashboard</h1>
-          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v2.0&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
+          <small style="display:flex;align-items:baseline;gap:0;flex-wrap:wrap;white-space:nowrap">v2.1&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock12h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clock24h"></span>&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="clockZ"></span><span id="bgForecastWrap" style="display:none">&ensp;<span style="opacity:0.35">·</span>&ensp;<span id="bgForecast" style="opacity:0.85;letter-spacing:0.01em"></span></span></small>
         </div>
       </div>
       <div class="controls">
@@ -1367,9 +1367,16 @@
         ${old ? `<div class="atis-warn" style="margin-bottom:4px">This ATIS is more than an hour old and may be out of date.</div>` : ""}
         <div class="raw-metar atis-text">${esc(rec.dataBody.trim())}</div></div>`;
     }
+    // The D-ATIS on show: the last good reply, dropped 24 h after it arrived (ATIS Relay terms, v2.1)
+    const ATIS_KEEP_MS = 86400000;
+    function atisEntry(icao, now = Date.now()) {
+      const e = atisData[icao];
+      if (e && now - e.t > ATIS_KEEP_MS) { delete atisData[icao]; return null; }
+      return e || null;
+    }
     function atisSummary(icao) {
-      const d = atisData[icao] && atisData[icao].data;
-      const L = r => r && (r.letter || r.atisCode);
+      const e = atisEntry(icao), d = e && e.data;
+      const L = r => r && (r.letter || r.atisCode) ? esc(r.letter || r.atisCode) : "";
       if (d && (L(d.arrival) || L(d.departure))) {
         const parts = [];
         if (L(d.arrival)) parts.push(`Arrival ${L(d.arrival)}`);
@@ -1380,7 +1387,7 @@
       return ATIS_SPLIT.has(icao) ? "D-ATIS — arrival &amp; departure" : "D-ATIS";
     }
     function atisBodyHtml(icao) {
-      const entry = atisData[icao], err = atisErr[icao];
+      const entry = atisEntry(icao), err = atisErr[icao];
       let h = `<div class="atis-notice">⚠️ ${esc(ATIS_NOTICE)}</div>`;
       if (!entry) {
         h += err ? `<p class="atis-warn">D-ATIS unavailable right now (${esc(err)}).</p>` : `<p class="atis-msg">Loading D-ATIS…</p>`;
@@ -1394,7 +1401,7 @@
         else if (d.atis) h += atisRecordHtml("ATIS", d.atis);
         else h += `<p class="atis-msg">No D-ATIS published right now.</p>`;
       }
-      h += `<div class="atis-foot"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a> · Digital ATIS from FAA SWIM — <strong>NOT FOR OPERATIONAL USE</strong></span>${atisRefreshHtml(icao)}</div>`;
+      h += `<div class="atis-foot"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a> · Digital ATIS from FAA SWIM — <strong>NOT FOR OPERATIONAL USE</strong>${entry && entry.data.official === true ? " · Marked official by ATIS Relay" : ""}</span>${atisRefreshHtml(icao)}</div>`;
       return h;
     }
     function atisDetailHtml(icao) {
@@ -1449,6 +1456,18 @@
     const AWOS_LABEL = "Transcribed from AWOS — may contain errors";
     const AWOS_KNOWN_FIELDS = new Set(["icao", "transcript", "transcript_id", "transcript_letter", "transcript_valid_time", "transcript_valid_at",
       "call_status", "source", "metar", "taf", "datis", "airport", "has_audio", "notice", "official", "fetched_at", "data_source"]);
+    // ATIS Relay's own messages (a different notice, any unknown text field) from the report on show AND the
+    // newest reply, without repeats (v2.1). A reply with no transcript can carry a new warning ("Station
+    // offline"); the old report stays on screen, but the new warning must show too (AGENTS rule 13).
+    function relayMsgs(...replies) {
+      const out = [];
+      for (const r of replies) {
+        if (!r) continue;
+        if (typeof r.notice === "string" && r.notice.trim() && r.notice !== ATIS_NOTICE) out.push(r.notice.trim());
+        for (const [k, v] of Object.entries(r)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) out.push(v.trim());
+      }
+      return [...new Set(out)];
+    }
     let awosLatest = null;   // { data, t } newest reply from the function
     let awosGood = null;     // { data, t, m } newest reply that had a transcript (kept when later replies have none)
     let awosErr = null;
@@ -1822,10 +1841,7 @@
       const shown = d || latest;
       // ATIS Relay checklist (AGENTS rule 13): notice word for word, attribution, status, official, any other message
       let relay = `<div class="atis-notice awos-notice">⚠️ ${esc(ATIS_NOTICE)}</div>`;
-      if (shown) {
-        if (shown.notice && shown.notice !== ATIS_NOTICE) relay += `<p class="atis-warn">${esc(shown.notice)}</p>`;
-        for (const [k, v] of Object.entries(shown)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) relay += `<p class="atis-warn">${esc(v)}</p>`;
-      }
+      for (const msg of relayMsgs(d, latest)) relay += `<p class="atis-warn">${esc(msg)}</p>`;
       const status = latest && latest.call_status ? latest.call_status : d && d.call_status;
       relay += `<div class="atis-foot awos-foot"><span>Data: <a href="https://atisrelay.com" target="_blank" rel="noopener">ATIS Relay</a>${status ? ` · Status: ${esc(status)}` : ""}${shown && shown.official === true ? " · Marked official by ATIS Relay" : ""}</span></div>`;
       let h = `<div class="awos-label">${esc(RATIS_LABEL)}</div>`;
@@ -1888,10 +1904,7 @@
       // transcript frame, under the transcript (v1.57); on their own when there is no report to show.
       let relay = `<div class="atis-notice awos-notice">⚠️ ${esc(ATIS_NOTICE)}</div>`;
       const shownData = d || latest;
-      if (shownData) {
-        if (shownData.notice && shownData.notice !== ATIS_NOTICE) relay += `<p class="atis-warn">${esc(shownData.notice)}</p>`;
-        for (const [k, v] of Object.entries(shownData)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) relay += `<p class="atis-warn">${esc(v)}</p>`;
-      }
+      for (const msg of relayMsgs(d, latest)) relay += `<p class="atis-warn">${esc(msg)}</p>`;
       const status = latest && latest.call_status ? latest.call_status : d && d.call_status;
       const official = shownData && shownData.official === true;
       // v1.58: the normal "ready" status isn't shown; any other status (e.g. "na") still is (ATIS Relay terms:
@@ -3003,7 +3016,7 @@
     });
 
     // ========== VERSION CHECK ==========
-    const CURRENT_VERSION = "v2.0";
+    const CURRENT_VERSION = "v2.1";
     async function checkForUpdate() {
       try {
         const r = await fetch("/version.txt?t=" + Date.now());
@@ -3095,10 +3108,7 @@
       }
       const shown = d || (awosLatest && awosLatest.data);
       let extra = '';
-      if (shown) {
-        if (shown.notice && shown.notice !== ATIS_NOTICE) extra += `<p class="atis-warn awos-brief-msg">${esc(shown.notice)}</p>`;
-        for (const [k, v] of Object.entries(shown)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) extra += `<p class="atis-warn awos-brief-msg">${esc(v)}</p>`;
-      }
+      for (const msg of relayMsgs(d, awosLatest && awosLatest.data)) extra += `<p class="atis-warn awos-brief-msg">${esc(msg)}</p>`;
       const status = awosLatest && awosLatest.data.call_status ? awosLatest.data.call_status : d && d.call_status;
       const st = awosStationLine();
       // The notice and attribution sit in the pane's fixed footer, so they stay in view even if the pane scrolls
@@ -3263,11 +3273,7 @@
         h += `<div class="raw-metar awos-frame">${canPlay ? `<div class="awos-play">${awosPlayHtml(d.transcript_id)}</div>` : ""}<div class="awos-text">${esc(tx.body)}</div></div>`;
         if (!m) h += `<p class="stn-msg">Not every field could be read from this transcript, so it is shown as received only.</p>`;
       }
-      const shown = d || latest;
-      if (shown) {
-        if (shown.notice && shown.notice !== ATIS_NOTICE) h += `<p class="atis-warn stn-msg">${esc(shown.notice)}</p>`;
-        for (const [k, v] of Object.entries(shown)) if (!AWOS_KNOWN_FIELDS.has(k) && typeof v === "string" && v.trim()) h += `<p class="atis-warn stn-msg">${esc(v)}</p>`;
-      }
+      for (const msg of relayMsgs(d, latest)) h += `<p class="atis-warn stn-msg">${esc(msg)}</p>`;
       return h;
     }
     function stationFootHtml() {
